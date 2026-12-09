@@ -28,8 +28,8 @@ Goal state: .bulma-goal/STATE.md
 Inspect gh (pr view, pr checks, issue comments) for this PR.
 Take exactly one next step from the bulma-goal table (wait / fix /
 mergeable / enqueue-or-start QA via bulma-bus/JOBS.md / complete).
-Never start a second QA while qa_active holds another live PR. A claim past
-qa_lease_minutes is dead, and taking it over is correct (bulma-bus/JOBS.md).
+Use the QA lease helper in bulma-bus/JOBS.md for admission, queueing and
+reclaiming. The helper checks expiry and in-flight commands.
 If CI is still pending, do nothing else and end the turn.
 If a bulma-qa marker comment exists for the current head SHA and
 includes a video URL, cancel_wake and stop.

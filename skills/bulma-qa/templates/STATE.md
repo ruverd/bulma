@@ -16,6 +16,7 @@ triage_class: ""
 video_url: ""
 comment_url: ""
 job_id: ""
+qa_attempt: ""
 updated_at: ""
 ---
 

@@ -1,6 +1,7 @@
 ---
 schema: 2
 qa_active: ""
+qa_attempt: ""
 qa_claimed_at: ""
 qa_waiting: ""
 updated_at: ""
@@ -13,6 +14,6 @@ updated_at: ""
 
 `qa_waiting` = comma-separated job ids, FIFO.
 `qa_active` = job id holding the single QA slot, or empty.
-`qa_claimed_at` = ISO 8601 UTC instant that id claimed it. Empty when
-`qa_active` is empty. Together they are a lease, not a lock — see
-[../JOBS.md](../JOBS.md).
+`qa_attempt` = unique id for that claim, or empty.
+`qa_claimed_at` = ISO 8601 UTC instant of the claim or its last progress.
+Both are empty when the slot is free. See [../JOBS.md](../JOBS.md).

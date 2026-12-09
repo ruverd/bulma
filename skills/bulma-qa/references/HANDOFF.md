@@ -12,6 +12,7 @@ findings. Do not spawn a second triage run per finding.
 ## Required payload
 
 * **PR link (required)**
+* original QA lease `job_id` and `qa_attempt`, echoed in `TRIAGE_RESULT`
 * PR number, title, repository, branch, commit
 * tracker issue, when available
 * plan path (`.bulma-qa/PLAN.md`)
@@ -70,6 +71,7 @@ that are real product bugs and **not** caused by this PR.
 
 ## After triage returns
 
+Check the echoed job and attempt against the lease before continuing.
 Use `TRIAGE_RESULT.classification` for the **PR** verdict
 (PR_BUG wins if any finding is PR_BUG). Per-finding tracker ids
 go in the QA comment notes.

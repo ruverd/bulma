@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -217,6 +218,81 @@ class ImprovementTest(unittest.TestCase):
         self.assertEqual(self.git('diff', '--cached'), before_index)
         with self.assertRaisesRegex(ValueError, 'fresh output'):
             replay.run(self.root / 'suite.json', output)
+
+    def test_filesystem_preflight_refuses_readable_external_canary_or_missing_proof(self):
+        worker_flag = self.root / 'worker-ran'
+        verify_flag = self.root / 'verifier-ran'
+        for label, launcher, expected in (
+            ('passthrough', ['env'], 'read the external canary'),
+            ('no-op', [sys.executable, '-c', 'pass'], 'could not verify the filesystem boundary'),
+        ):
+            with self.subTest(label=label):
+                path = self.manifest(repetitions=2)
+                doc = json.loads(path.read_text())
+                doc['filesystem_isolation'] = {'launcher': launcher}
+                for variant in doc['variants']:
+                    variant['command'] = ['touch', str(worker_flag)]
+                doc['tasks'][0]['verify'] = ['touch', str(verify_flag)]
+                path.write_text(json.dumps(doc))
+                output = self.root / label
+                self.assertEqual(replay.run(path, output), 2)
+                plan = json.loads((output / 'plan.json').read_text())
+                self.assertEqual(plan[0]['status'], 'blocked')
+                self.assertEqual(plan[0]['isolation']['status'], 'failed')
+                self.assertIn(expected, plan[0]['error'])
+                self.assertTrue(all(row['status'] == 'not_started' for row in plan[1:]))
+                self.assertFalse(worker_flag.exists())
+                self.assertFalse(verify_flag.exists())
+                rows = m.load(output / 'outcomes', self.repo)
+                self.assertEqual([row['status'] for row in rows], ['blocked'])
+                self.assertTrue(m.intact(rows[0]['evidence']))
+
+    def test_declared_isolation_requires_a_launcher(self):
+        path = self.manifest(repetitions=1)
+        doc = json.loads(path.read_text())
+        doc['filesystem_isolation'] = True
+        path.write_text(json.dumps(doc))
+        output = self.root / 'invalid-isolation'
+        with self.assertRaisesRegex(ValueError, 'requires an argv launcher'):
+            replay.run(path, output)
+        self.assertFalse(output.exists())
+
+    @unittest.skipUnless(shutil.which('sandbox-exec'), 'macOS sandbox-exec is unavailable')
+    def test_snapshot_and_worker_use_the_same_filesystem_boundary(self):
+        worker = [sys.executable, '-c', """\
+from pathlib import Path
+app = Path("app")
+assert app.read_text() == "old"
+try:
+    Path("../../manifest.json").read_bytes()
+except PermissionError:
+    app.write_text("fixed")
+else:
+    raise SystemExit("worker could access the coordinator directory")
+"""]
+        path = self.manifest(worker, repetitions=1)
+        doc = json.loads(path.read_text())
+        output = self.root.resolve() / 'isolated-replay'
+        profile = ('(version 1) (allow default) '
+                   '(deny file-read* (subpath (param "COORDINATOR"))) '
+                   '(allow file-read* (subpath (param "TRIAL")))')
+        doc['filesystem_isolation'] = {'launcher': [
+            'sandbox-exec', '-D', f'COORDINATOR={output}', '-D', 'TRIAL={trial}', '-p', profile,
+        ]}
+        path.write_text(json.dumps(doc))
+        result = subprocess.run([sys.executable, SCRIPTS / 'replay.py', '--manifest', path, '--output', output],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, msg=(output / 'plan.json').read_text() if output.exists()
+                         else result.stderr)
+        plans = json.loads((output / 'plan.json').read_text())
+        self.assertEqual([row['isolation']['status'] for row in plans], ['passed', 'passed'])
+        rows = m.load(output / 'outcomes', self.repo)
+        candidate = next(row for row in rows if row['variant'] == 'candidate')
+        self.assertEqual(candidate['status'], 'accepted')
+        self.assertEqual(len(candidate['metrics']), 2)
+        self.assertTrue(m.intact(candidate['evidence']))
+        self.assertEqual(list(output.glob('.replay-coordinator-*')), [])
+        self.assertEqual(list(output.glob('*/repo/.replay-probe-*')), [])
 
     def test_quota_stops_queue_and_does_not_create_cheap_successes(self):
         path = self.manifest(repetitions=3)

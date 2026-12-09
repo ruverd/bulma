@@ -9,7 +9,7 @@ plan. Load `agent-browser skills get core` before clicking.
 
 ## Before any record
 
-Auth as [EXECUTION.md](EXECUTION.md). Never record before login.
+Use `qa_run` and authenticate as in [EXECUTION.md](EXECUTION.md). Never record before login.
 
 `record start` opens a **new tab**. Hydrate that tab: restore auth
 into this session, open the gated route, wait for the app shell.
@@ -25,7 +25,7 @@ never contain the login wall.
 Desktop UI, before the first clip:
 
 ```bash
-agent-browser --session "$SESSION" set viewport 1440 900 2
+qa_run agent-browser --session "$SESSION" set viewport 1440 900 2
 ```
 
 Same CSS size, 2x retina stills.
@@ -38,7 +38,7 @@ path. Path: `.bulma-qa/artifacts/S<n>-<slug>.webm`.
 Between surfaces, cut a new file:
 
 ```bash
-agent-browser --session "$SESSION" --session-name "$SESSION" \
+qa_run agent-browser --session "$SESSION" --session-name "$SESSION" \
   --headed false record restart "$CLIP"
 ```
 
@@ -62,7 +62,7 @@ much. Split the step in PLAN.md, then re-record.
 3. Annotated still of `pass_if`:
 
 ```bash
-agent-browser --session "$SESSION" screenshot --annotate "$STILL"
+qa_run agent-browser --session "$SESSION" screenshot --annotate "$STILL"
 ```
 
    `$STILL` is `.bulma-qa/artifacts/S<n>-pass.png`. Primary control
@@ -74,7 +74,7 @@ agent-browser --session "$SESSION" screenshot --annotate "$STILL"
 After the last UI clip:
 
 ```bash
-../scripts/concat-clips.sh --out .bulma-qa/artifacts/reel.webm \
+qa_run ../scripts/concat-clips.sh --out .bulma-qa/artifacts/reel.webm \
   .bulma-qa/artifacts/S*.webm
 ```
 

@@ -285,4 +285,7 @@ if len(data) < 200:
 PY
 ok backend-endpoint-proof
 
+python3 -B "$ROOT/tests/lib/test_qa_lease.py"
+ok shared-qa-lease
+
 echo "all passed"

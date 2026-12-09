@@ -2,9 +2,8 @@
 """Run a bounded Bulma QA reproduction selected from a host-owned catalog."""
 
 import argparse
-from contextlib import contextmanager, nullcontext
-from datetime import datetime, timezone
-import fcntl
+from contextlib import ExitStack, contextmanager, nullcontext
+from functools import partial
 import hashlib
 import json
 import os
@@ -22,14 +21,15 @@ from uuid import uuid4
 SKILLS = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SKILLS / "bulma/scripts"))
+sys.path.insert(0, str(SKILLS / "bulma-bus/scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from answer_privacy import SENSITIVE_LOCATOR, redact
 from qa_environment import Blocked, OID, PR_URL, provision, read_pr, resolve_revisions, validate_profile
+from qa_lease import LeaseError, Slot, atomic
 
 
 TARGET_ID = re.compile(r"[a-z][a-z0-9-]{0,79}")
 REQUEST_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}")
-TEMPLATE = SKILLS / "bulma-bus/templates/JOBS.md"
 
 
 class Busy(RuntimeError):
@@ -108,76 +108,19 @@ def resolve_repro(config, plan):
     }
 
 
-def set_fields(content, fields):
-    for name, value in fields.items():
-        content, count = re.subn(rf"(?m)^{name}:[^\n]*$", lambda _: f'{name}: "{value}"', content, count=1)
-        if count != 1:
-            raise Blocked("The existing Bulma QA slot has an unsupported format.")
-    return content
-
-
-def field(content, name):
-    match = re.search(rf"(?m)^{name}:\s*([^\n]*)$", content)
-    return match[1].strip().strip("\"'") if match else ""
-
-
-def atomic(path, text):
-    temp = path.with_name(f".{path.name}.{uuid4().hex}")
-    try:
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w") as stream:
-            stream.write(text)
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-def active_claim(content, bus, active):
-    if not active:
-        return False
-    if not re.fullmatch(r"[a-zA-Z0-9.-]+", active):
-        return True
-    if not (bus / "jobs" / active).is_dir():
-        return False
-    row = re.search(rf"(?m)^\|\s*{re.escape(active)}\s*\|[^|]*\|[^|]*\|\s*([^|]+)\|", content)
-    if row and row[1].strip() in {"done", "done_notes", "escalated", "handed_off", "blocked"}:
-        return False
-    try:
-        stamp = datetime.fromisoformat(field(content, "qa_claimed_at").replace("Z", "+00:00"))
-        age = (datetime.now(timezone.utc) - stamp).total_seconds()
-        return age <= 60 * int(field(content, "qa_lease_minutes") or "90")
-    except (ValueError, TypeError):
-        return True
-
-
 @contextmanager
 def qa_slot(repo, job):
     home = Path(os.environ.get("BULMA_HOME", Path.home() / ".bulma"))
-    bus = home / str(repo).lstrip("/").replace("/", "-") / ".bulma-bus"
-    bus.mkdir(mode=0o700, parents=True, exist_ok=True)
-    jobs = bus / "JOBS.md"
-    with (bus / "thread-qa.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Busy("Bulma QA slot is in use.") from None
-        if not jobs.exists():
-            atomic(jobs, TEMPLATE.read_text())
-        starting = jobs.read_text()
-        active = field(starting, "qa_active")
-        if (active != job and active_claim(starting, bus, active)) or field(starting, "qa_waiting"):
-            raise Busy("Bulma QA already has active or queued work.")
-        request_dir = bus / "jobs" / job
-        request_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        atomic(jobs, set_fields(starting, {
-            "qa_active": job, "qa_claimed_at": datetime.now(timezone.utc).isoformat(),
-        }))
-        try:
-            yield
-        finally:
-            final = jobs.read_text()
-            if field(final, "qa_active") == job:
-                atomic(jobs, set_fields(final, {"qa_active": "", "qa_claimed_at": ""}))
+    root = home / str(repo).lstrip("/").replace("/", "-")
+    slot = Slot(root)
+    claim = slot.admit(job)
+    if claim["status"] != "claimed":
+        raise Busy("Bulma QA already has active or queued work.")
+    attempt = claim["attempt"]
+    try:
+        yield partial(slot.effect, job, attempt)
+    finally:
+        slot.release(job, attempt)
 
 
 def origin(url):
@@ -188,7 +131,7 @@ def origin(url):
     return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
-def qa_repro(config, out, run, browser=None):
+def qa_repro(config, out, run, browser=None, effect=nullcontext):
     kind = config["kind"]
     target = config["url"]
     boundary = origin(target)
@@ -252,7 +195,8 @@ def qa_repro(config, out, run, browser=None):
                 run(*base, "screenshot", config["evidence_selector"], str(capture))
                 ocr = run("tesseract", str(capture), "stdout")
             else:
-                ocr = browser.capture(config["evidence_selector"], capture, *base)
+                with effect():
+                    ocr = browser.capture(config["evidence_selector"], capture, *base)
             if config.get("exact_route"):
                 verify_location()
             if (marker.casefold() not in " ".join(ocr.split()).casefold()
@@ -312,13 +256,15 @@ def run_job(args, targets, plan=None):
     ).strip()).resolve()
     if checkout != repo:
         raise Blocked("The approved QA checkout root could not be verified.")
-    with qa_slot(repo, f"qa-thread-{args.event}"):
+    with qa_slot(repo, f"qa-thread-{args.event}") as effect:
         result_path = args.out / "result.json"
-        if result_path.exists():
-            saved = json.loads(result_path.read_text())
-            if saved["target"] != args.target or saved["pr"] != args.pr or saved.get("plan_hash") != plan_hash:
-                raise Blocked("This request already has a different QA target or plan.")
-            return saved["result"]
+        with effect():
+            if result_path.exists():
+                saved = json.loads(result_path.read_text())
+                if saved["target"] != args.target or saved["pr"] != args.pr or saved.get("plan_hash") != plan_hash:
+                    raise Blocked("This request already has a different QA target or plan.")
+                return saved["result"]
+
         def verify_preview():
             if profile is not None or not args.pr:
                 return
@@ -349,11 +295,14 @@ def run_job(args, targets, plan=None):
                 except (OSError, subprocess.SubprocessError):
                     raise Blocked("The QA browser or evidence checkout could not complete a configured step.") from None
 
-            subprocess.run(["bash", str(shim)], cwd=repo, env=env, check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
-            args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-            proof = args.out / "proof.png"
-            proof.unlink(missing_ok=True)
+            # Stage evidence privately so a superseded attempt cannot touch
+            # the request's final proof or receipt.
+            staging = Path(folder)
+            proof = staging / "proof.png"
+            plan_record = None
+            with effect(progress=True):
+                subprocess.run(["bash", str(shim)], cwd=repo, env=env, check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
             try:
                 revisions = resolve_revisions(profile, args.pr) if profile is not None else None
                 if expected_head is not None:
@@ -361,12 +310,27 @@ def run_job(args, targets, plan=None):
                     revision = next(rev for rev in revisions.values() if rev.repository.casefold() == repository)
                     if revision.oid != expected_head:
                         raise Blocked("The PR head changed after planning. Request QA on the current revision.")
-                runtime = provision(profile, revisions, Path(folder)) if revisions is not None else nullcontext()
-                with runtime as browser:
+                runtime = provision(profile, revisions, staging) if revisions is not None else nullcontext()
+                with ExitStack() as cleanup:
+                    with effect(progress=profile is not None):
+                        browser = cleanup.enter_context(runtime)
                     cfg = config | {"url": browser.url} if browser is not None else config
                     case = resolve_repro(cfg, plan)
-                    atomic(args.out / "plan.json", json.dumps({"environment": case["environment"], "steps": case["steps"]}))
-                    result = qa_repro(case, args.out, browser.run if browser is not None else run, browser)
+                    plan_record = {"environment": case["environment"], "steps": case["steps"]}
+                    browser_command = browser.run if browser is not None else run
+                    session_started = False
+
+                    def guarded_run(*argv):
+                        nonlocal session_started
+                        if argv[-1] == "close":
+                            # Clean up only this attempt's private session.
+                            return browser_command(*argv) if session_started else ""
+                        with effect(progress=True):
+                            if argv[-2:] == ("open", cfg["url"]):
+                                session_started = True
+                            return browser_command(*argv)
+
+                    result = qa_repro(case, staging, guarded_run, browser, effect)
                     if browser is not None:
                         result["revisions"] = {rev.repository: rev.oid for rev in revisions.values()}
                         result["reused_environment"] = browser.reused
@@ -376,11 +340,16 @@ def run_job(args, targets, plan=None):
             except Blocked as exc:
                 result = {"status": "blocked", "reason": str(exc)}
                 proof.unlink(missing_ok=True)
-            except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
-                proof.unlink(missing_ok=True)
-                raise
-            atomic(result_path, json.dumps({"target": args.target, "pr": args.pr,
-                                           "plan_hash": plan_hash, "result": result}))
+            with effect(progress=True):
+                args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if plan_record is not None:
+                    atomic(args.out / "plan.json", json.dumps(plan_record))
+                if proof.exists():
+                    shutil.copyfile(proof, args.out / proof.name)
+                else:
+                    (args.out / proof.name).unlink(missing_ok=True)
+                atomic(result_path, json.dumps({"target": args.target, "pr": args.pr,
+                                               "plan_hash": plan_hash, "result": result}))
             return result
 
 
@@ -414,7 +383,7 @@ def main():
             result = run_job(args, targets, plan)
     except Busy:
         return 75
-    except Blocked as exc:
+    except (Blocked, LeaseError) as exc:
         result = {"status": "blocked", "reason": str(exc)}
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         result = {"status": "blocked", "reason": "The authorized QA target or its local tooling could not be resolved."}
