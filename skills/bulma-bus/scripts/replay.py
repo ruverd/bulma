@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 import random
 import subprocess
+import sys
+import tempfile
 from types import SimpleNamespace
 import uuid
 
@@ -54,6 +56,48 @@ def execute(argv, substitutions, repo, directory, environment, timeout):
     return json.loads(output.getvalue())
 
 
+ISOLATION_PROBE = """\
+import errno
+from pathlib import Path
+import sys
+
+inside, receipt, outside = map(Path, sys.argv[1:])
+challenge = inside.read_bytes()
+try:
+    outside.read_bytes()
+except OSError as exc:
+    if exc.errno not in (errno.EACCES, errno.EPERM, errno.ENOENT, errno.ENOTDIR):
+        raise
+else:
+    sys.exit(42)
+receipt.write_bytes(challenge)
+"""
+
+
+def probe_isolation(launcher, substitutions, repo, evidence, environment, timeout):
+    with (tempfile.TemporaryDirectory(prefix=".replay-probe-", dir=repo) as inside,
+          tempfile.TemporaryDirectory(prefix=".replay-coordinator-", dir=repo.parent.parent) as external):
+        inside = Path(inside)
+        challenge = inside / "challenge"
+        receipt = inside / "receipt"
+        outside = Path(external) / "canary"
+        outside.parent.chmod(0o755)
+        canary = b"synthetic coordinator fixture"
+        outside.write_bytes(canary)
+        outside.chmod(0o644)
+        nonce = uuid.uuid4().bytes
+        challenge.write_bytes(nonce)
+
+        argv = [*launcher, sys.executable, '-I', '-B', '-c', ISOLATION_PROBE,
+                str(challenge.relative_to(repo)), str(receipt.relative_to(repo)), str(outside.resolve())]
+        result = execute(argv, substitutions, repo, evidence, environment, timeout)
+        if result['exit_code'] == 42:
+            return result, 'Worker isolation preflight read the external canary.'
+        verified = (result['exit_code'] == 0 and receipt.is_file() and receipt.read_bytes() == nonce
+                    and outside.is_file() and outside.read_bytes() == canary)
+        return result, None if verified else 'Worker isolation preflight could not verify the filesystem boundary.'
+
+
 def run(manifest_path, output):
     manifest_path = Path(manifest_path).resolve()
     doc = json.loads(manifest_path.read_text())
@@ -71,6 +115,12 @@ def run(manifest_path, output):
         raise ValueError('repetitions must be a positive integer')
     if type(timeout) not in (int, float) or not 0 < timeout < float('inf'):
         raise ValueError('timeout_seconds must be positive and finite')
+    launcher = []
+    if 'filesystem_isolation' in doc:
+        isolation = doc['filesystem_isolation']
+        if not isinstance(isolation, dict) or set(isolation) != {'launcher'}:
+            raise ValueError('filesystem_isolation requires an argv launcher')
+        launcher = command(isolation['launcher'])
     tasks, variants = doc['tasks'], doc['variants']
     if not tasks or not variants:
         raise ValueError('tasks and variants cannot be empty')
@@ -98,9 +148,13 @@ def run(manifest_path, output):
                 raise ValueError('policy names must stay inside the policy directory')
             frozen[name] = (manifest_path.parent / path).read_bytes()
         policies[variant['name']] = frozen
-        variant['workflow'] = runtime.digest({
+        workflow = {
             'files': {name: hashlib.sha256(data).hexdigest() for name, data in frozen.items()},
-            'command': variant['command'], 'configuration': variant['configuration']})
+            'command': variant['command'], 'configuration': variant['configuration'],
+        }
+        if launcher:
+            workflow['worker_launcher'] = launcher
+        variant['workflow'] = runtime.digest(workflow)
     plan = [{'task': t['id'], 'variant': v['name'], 'trial': trial, 'status': 'not_started'}
             for t in tasks for v in variants for trial in range(1, repetitions + 1)]
     random.Random(doc.get('seed', 0)).shuffle(plan)
@@ -120,6 +174,7 @@ def run(manifest_path, output):
                    configuration=runtime.digest(variant['configuration']),
                    starting_sha=task['starting_sha'], task_fingerprint=task['task_fingerprint'],
                    environment=doc['environment'], runner_fingerprint=doc['runner_fingerprint'])
+        isolation_evidence = []
         try:
             snapshot(source, task['starting_sha'], repo)
             policy = folder / 'policy'
@@ -131,7 +186,17 @@ def run(manifest_path, output):
             runtime.write_json(folder / 'configuration.json', variant['configuration'])
             substitutions = {'repo': repo, 'prompt': folder / 'prompt.txt', 'policy': policy,
                              'config': folder / 'configuration.json'}
-            worker = execute(variant['command'], substitutions, repo, folder / 'evidence',
+            if launcher:
+                substitutions['trial'] = folder
+                probe, failure = probe_isolation(launcher, substitutions, repo, folder / 'evidence',
+                                                 doc['environment'], timeout)
+                record = json.loads(Path(probe['evidence']).read_text())
+                isolation_evidence.extend([probe['evidence'], record['log']])
+                entry['isolation'] = {'status': 'failed' if failure else 'passed', 'evidence': probe['evidence']}
+                runtime.write_json(output / 'plan.json', plan)
+                if failure:
+                    raise ValueError(failure)
+            worker = execute([*launcher, *variant['command']], substitutions, repo, folder / 'evidence',
                              doc['environment'], timeout)
             results = [worker]
             status = 'blocked'
@@ -144,7 +209,7 @@ def run(manifest_path, output):
                 status = 'accepted' if verifier['exit_code'] == 0 else 'rejected'
                 if verifier['exit_code'] in (75, 124, 130):
                     status = 'blocked'
-            metric_refs, evidence = [], []
+            metric_refs, evidence = [], list(isolation_evidence)
             for index, result in enumerate(results):
                 record = json.loads(Path(result['evidence']).read_text())
                 evidence.extend([result['evidence'], record['log']])
@@ -163,7 +228,7 @@ def run(manifest_path, output):
             error = folder / 'error.json'
             runtime.write_json(error, {'error': str(exc) or 'interrupted'})
             row.update(status='blocked', sha=runtime.git(source, 'rev-parse', 'HEAD').decode().strip(),
-                       evidence=[str(error)])
+                       evidence=[*isolation_evidence, str(error)])
             row.pop('artifact_repo', None)
             improvement.record(source, output / 'outcomes', row)
             runtime.write_json(output / 'plan.json', plan)

@@ -138,13 +138,44 @@ The manifest fingerprints the replay, capture and reporting scripts; comparisons
 reject different runner fingerprints. Keep configuration free of credentials and
 use the host's existing authentication.
 
-The runner provides Git-history separation, **not OS or network isolation**.
-A local process can still access the original checkout, external verifier,
-other trial directories and remote services. Use trusted commands for local
-smoke tests. For independent agent benchmarks, the host adapter must restrict
-filesystem/network access, hide graders and other trials, substitute external
-services and prevent PR/message side effects. Pin external verifier and adapter
-versions as part of the environment; a path alone does not freeze their code.
+### Check a host launcher's filesystem boundary
+
+The default local mode is for trusted commands. Its Git snapshots run with
+the coordinator's filesystem and network access.
+
+For an independent agent campaign, configure the host's sandbox launcher
+in the manifest:
+
+```json
+{
+  "filesystem_isolation": {
+    "launcher": ["/path/to/host-launcher", "{trial}", "{repo}", "--"]
+  }
+}
+```
+
+The launcher is an argv prefix for both the preflight and the actual worker.
+It must apply the same restrictions to both commands and run them from the
+snapshot. `{trial}` names that trial's private directory. `{repo}`,
+`{prompt}`, `{policy}` and `{config}` are also available. The launcher
+must expose the Python executable used by the replay runner for the probe.
+The verifier runs on the coordinator side as before.
+
+Before each worker starts, the runner uses this launcher and the usual
+runtime capture to read and write a challenge inside the snapshot and
+attempt to read a synthetic, readable canary in a sibling coordinator
+directory. If the worker boundary exposes the canary, or the launcher
+cannot demonstrate both controls, the runner records a blocked attempt
+and stops before invoking the worker or verifier for that trial.
+`plan.json` links to the preflight receipt. The challenge and canary are
+removed, and the preflight adds no extra trial or worker metric.
+
+The receipt covers filesystem access to the tested paths. Benchmarks
+still rely on the host to restrict other paths and network access, hide
+graders and other trials, substitute external services and prevent PR or
+message side effects. Pin the adapter, verifier and host policy versions
+in the environment identity. A code path alone does not freeze their
+versions.
 
 Worker exit 0 allows independent verification; verifier exit 0 records a replay
 acceptance. Host adapters must translate provider errors into nonzero exits,
