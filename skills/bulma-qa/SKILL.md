@@ -21,14 +21,17 @@ Orchestrator. You do **not** make the final bug call.
 Chat: `bulma-memory`. Apply Kevin for human-facing communication. PR link required (args or envelope).
 Worktree and branch rules: [JOBS.md](../bulma-bus/JOBS.md) §Worktree.
 
-Init `.bulma-qa/STATE.md`. Walk GRAPH:
+Walk GRAPH:
 **admit → resolve → plan → execute**.
 `admit` claims the single QA slot or **enqueues** (never two
-executes). `plan` writes `.bulma-qa/PLAN.md` from the diff (blast radius,
+executes) and initializes STATE only for the reserved attempt. Follow the
+[QA lease commands](../bulma-bus/JOBS.md#qa-lease) on node entry, resume,
+each progress milestone and each guarded effect. `plan` writes `.bulma-qa/PLAN.md` from the diff (blast radius,
 happy and user-break) before any test. Spawn execute nodes only.
 Outbound triage → **bus switch** to `triage`. Never spawn `bulma_triage`.
 
-On `TRIAGE_RESULT`, continue at **verdict** (do not re-run execute).
+On `TRIAGE_RESULT`, check the originating attempt and continue at
+**verdict** (do not re-run execute).
 When done: `scripts/publish-evidence.sh` posts the QA comment with
 `--attach` (never gist) ([references/COMMENT.md](references/COMMENT.md)),
 then write `QA_RESULT` and **pop** the bus stack. Chat-only is not done.

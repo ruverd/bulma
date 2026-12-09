@@ -5,6 +5,22 @@ surface. Do not skip steps. Do not add ad-hoc screens unless a step
 is impossible without them (record the extra step in PLAN.md first).
 Clip recipe: [VIDEO.md](VIDEO.md).
 
+Use the job and attempt bound at admission and the
+[shared lease commands](../../bulma-bus/JOBS.md#qa-lease) for both UI and
+endpoint QA. Set `$QA_LEASE` to the installed helper's absolute path.
+
+```bash
+qa_run() {
+  python3 "$QA_LEASE" --root "$BULMA_ROOT" run "$QA_JOB" "$QA_ATTEMPT" -- "$@"
+}
+```
+
+Run each browser, HTTP, auth, fixture, start/stop, or shared artifact command
+through `qa_run`, including on resume and during nested evidence capture.
+Call `qa_lease.py progress` after each recorded step and each completed
+evidence or local setup milestone, including successful steps with no
+findings. Stop immediately on lease loss.
+
 UI execute is **agent-browser** only. Do not run the app's Playwright
 or Cypress suite (`e2e_cmd` is CI). Load
 [before-and-after](../../before-and-after/SKILL.md) for session,
@@ -22,10 +38,12 @@ when another skill in the session says to prefer its browser.
 Before the first UI step, in the same shell as every agent-browser command:
 
 ```bash
-eval "$(../before-and-after/scripts/ensure-session.sh)"
-agent-browser doctor --offline --quick
+qa_session="$(qa_run "$QA_ENSURE_SESSION")" || exit $?
+eval "$qa_session"
+qa_run agent-browser doctor --offline --quick
 ```
 
+Set `$QA_ENSURE_SESSION` to the installed `ensure-session.sh` absolute path.
 `ensure-session.sh` pins agent-browser to the Bulma config (headless, no
 profile, no attach), so a user or project `agent-browser.json` cannot
 switch QA to a visible browser. If the doctor fails, or agent-browser fails
@@ -39,13 +57,13 @@ Do not switch tools.
    transcript, then render an HTTP still:
 
    ```bash
-   curl -sS -i -X METHOD "$ORIGIN$path" ... \
-     | tee .bulma-qa/artifacts/S<n>.http
-   ../scripts/http-proof.sh --out .bulma-qa/artifacts/S<n>-http.png \
-     --from .bulma-qa/artifacts/S<n>.http --title "S<n> METHOD /path"
+   qa_run bash -o pipefail -c 'curl -sS -i -X "$1" "$2" | tee "$3"' \
+     bash "$METHOD" "$ORIGIN$path" "$TRANSCRIPT"
+   qa_run "$HTTP_PROOF" --out "$STILL" --from "$TRANSCRIPT" --title "$TITLE"
    ```
 
-   `pass_if` is status + body. Notes without that PNG are not enough.
+   Set `$HTTP_PROOF` to the installed `http-proof.sh`, and use the planned
+   artifact paths and method. `pass_if` is status + body. Notes without that PNG are not enough.
    If a FE caller is resolved, walk that screen instead (step 2). The
    screen is the proof. Do not invent a host.
 2. If `kind` is a screen / widget / visual / state: agent-browser.
@@ -60,9 +78,9 @@ Do not switch tools.
    screen step, sample the browser:
 
    ```bash
-   agent-browser --session "$SESSION" errors
-   agent-browser --session "$SESSION" console
-   agent-browser --session "$SESSION" network requests
+   qa_run agent-browser --session "$SESSION" errors
+   qa_run agent-browser --session "$SESSION" console
+   qa_run agent-browser --session "$SESSION" network requests
    ```
 
    App 4xx/5xx and JS exceptions → FINDINGS. Analytics noise does
@@ -88,7 +106,7 @@ Missing agent-browser on endpoint-only is not BLOCKED.
 
 If any plan step is behind login:
 
-1. `eval "$(../before-and-after/scripts/ensure-session.sh)"` and restore
+1. Load the guarded session setup above and restore
    the shared session with `--session-name "$SESSION"`. On the first
    session-launching command, pass `--headed false`. If the gated app route
    is already loaded in that agent-browser session, skip the helper.
@@ -102,7 +120,7 @@ If any plan step is behind login:
 4. Then record on that session, no `--state`:
 
 ```bash
-agent-browser --session "$SESSION" --session-name "$SESSION" --headed false record start "$VIDEO"
+qa_run agent-browser --session "$SESSION" --session-name "$SESSION" --headed false record start "$VIDEO"
 ```
 
    `record start` does not accept `--state`. `--session` on this
@@ -149,7 +167,7 @@ app code):
 
 1. Append `## F<n>` to `.bulma-qa/FINDINGS.md`
    ([templates/FINDINGS.md](../templates/FINDINGS.md)).
-2. Chat one English line: finding id + step + actual.
+2. Renew the lease after saving the finding. Chat one English line: finding id + step + actual.
 3. **Continue** the remaining plan. Later steps are more evidence.
 
 Stop the plan only when QA cannot run: no PR, no env, no auth,
@@ -176,7 +194,8 @@ surfaces listed in the PLAN.md inventory with this session to
 discover unexpected regressions around the change.
 
 Do not follow the scripted `how`. One off-script pass per planned
-UI surface, then stop. Do not open the rest of the app.
+UI surface, then stop. Record and renew after each pass, including when
+there are no additional findings. Do not open the rest of the app.
 
 Interactive suspicion: clip the repro ([VIDEO.md](VIDEO.md)), append
 FINDINGS, continue. Static: annotated still only.
@@ -188,10 +207,12 @@ finding on <surfaces>`.
 
 GitHub UI PR whose body has no `bulma-before-and-after` block:
 capture base vs HEAD stills and publish
-([before-and-after](../../before-and-after/SKILL.md)). Then verdict.
+([before-and-after](../../before-and-after/SKILL.md)). Guard capture and
+publication with the same attempt. Then verdict.
 
 After recording and still capture, run
-`agent-browser --session "$SESSION" close`. Close on every terminal result,
+`qa_run agent-browser --session "$SESSION" close`. Close while still the
+owner on every terminal result,
 including `PASS`, `FAIL`, and `BLOCKED`, when this execute launched the
 session. `--session-name` persists auth for the next run.
 

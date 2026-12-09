@@ -25,8 +25,9 @@ start (PR from args or QA_REQUEST)
 |---|---|---|
 | start | no PR | **stop** (ask) |
 | start | PR present | **admit** |
-| admit | `qa_active` holds another **live** PR | **enqueue** and **stop** |
-| admit | slot free, this job, or a claim that expired / was abandoned | **resolve** (claim, or take over and say so) |
+| admit | `qa_active` holds another **live** job | **enqueue** and **stop** |
+| admit | fresh claim or valid reserved attempt | **resolve** (a reclaim is reported in chat) |
+| admit | same job active and this invocation has no reservation | **stop** (already active) |
 | resolve | ok | **plan** |
 | plan | PLAN.md gate (blast-radius, happy + user-break) | **execute** |
 | plan | no route and no endpoint | **stop** (ask) |
@@ -36,6 +37,7 @@ start (PR from args or QA_REQUEST)
 | execute | cannot run (env/auth/app) | **verdict** `BLOCKED` |
 | request_triage | envelope written | **bus → triage** |
 | verdict | after execute or TRIAGE_RESULT | comment + `QA_RESULT` + pop + apply_qa + **release lease** + **dequeue** |
+| any | attempt lost its lease | **stop** (interrupted run) |
 | any | `blocked` / `handed_off` / `escalated` | **release lease** then stop (`../bulma-bus/JOBS.md`) |
 
 Unambiguous FAIL: [references/VERDICTS.md](references/VERDICTS.md).  

@@ -17,10 +17,11 @@ proof passed. This node does not execute browser QA itself.
    contents, source comment IDs and every requested acceptance criterion.
    Include local origin, auth helper, fixture/role/tenant needs and known gaps.
    Request an AC → step → expected/actual → attached evidence matrix.
-3. Bus switch to `qa`, loading
-   [bulma-qa](../../bulma-qa/SKILL.md). Respect provider admission and single
-   execute slot, including queueing. Never spawn `bulma_qa`. If the stack
-   refuses a push, preserve its frames and report pending proof. A nested
+3. Call `qa_lease.py admit` via [JOBS.md](../../bulma-bus/JOBS.md#enqueue-or-start-qa).
+   On a claim, dispatch the returned job and attempt to
+   [bulma-qa](../../bulma-qa/SKILL.md). Never spawn `bulma_qa`. If the stack
+   refuses a push, preserve its frames, release the unused reservation
+   and report pending proof. A nested
    `developer → lstm → qa` cannot push triage at depth four; return the blocker
    rather than fabricating a verdict or abandoning live frames.
 4. On `QA_RESULT`, resume here, not at execute. Match PR, request, job and

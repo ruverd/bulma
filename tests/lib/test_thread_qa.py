@@ -1,9 +1,10 @@
 """Tests for the approved-case QA executor. No connector or browser credentials."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import importlib.util
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -13,6 +14,8 @@ SOURCE = Path(__file__).resolve().parents[2] / "skills/bulma-qa/scripts/thread-r
 SPEC = importlib.util.spec_from_file_location("thread_repro", SOURCE)
 qa = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(qa)
+
+import qa_lease as lease
 
 
 class ThreadQA(unittest.TestCase):
@@ -113,8 +116,8 @@ class ThreadQA(unittest.TestCase):
         bus.mkdir(parents=True)
         (bus / "jobs" / "qa-pr-1").mkdir(parents=True)
         jobs = bus / "JOBS.md"
-        initial = qa.TEMPLATE.read_text()
-        jobs.write_text(qa.set_fields(initial, {"qa_active": "qa-pr-1",
+        initial = lease.TEMPLATE.read_text()
+        jobs.write_text(lease.set_fields(initial, {"qa_active": "qa-pr-1",
                                                "qa_claimed_at": datetime.now(timezone.utc).isoformat()}))
         with patch.dict(os.environ, environment):
             with self.assertRaises(qa.Busy):
@@ -122,8 +125,77 @@ class ThreadQA(unittest.TestCase):
                     self.fail("Overlapped existing QA")
             jobs.write_text(initial)
             with qa.qa_slot(repo, "qa-thread-1"):
-                self.assertEqual(qa.field(jobs.read_text(), "qa_active"), "qa-thread-1")
-            self.assertEqual(qa.field(jobs.read_text(), "qa_active"), "")
+                self.assertEqual(lease.field(jobs.read_text(), "qa_active"), "qa-thread-1")
+            self.assertEqual(lease.field(jobs.read_text(), "qa_active"), "")
+
+
+    def test_stale_executor_stops_before_opening_or_closing_a_browser(self):
+        repo = (self.root / "repo").resolve()
+        repo.mkdir()
+        home = self.root / "bulma"
+        slot = lease.Slot(home / str(repo).lstrip("/").replace("/", "-"))
+        args = SimpleNamespace(target="fixture", event="stale", pr="", out=self.root / "out")
+        clock = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        resolve = qa.resolve_repro
+
+        def takeover(*args):
+            nonlocal clock
+            clock += timedelta(minutes=91)
+            self.assertEqual(slot.admit("qa-pr-2", "Next graph request")["status"], "claimed")
+            return resolve(*args)
+
+        def command(argv, **_kwargs):
+            self.assertEqual(argv[0], "git", "Superseded QA called the browser")
+            return str(repo)
+
+        with (patch.dict(os.environ, {"BULMA_HOME": str(home)}),
+              patch.object(lease, "now", side_effect=lambda: clock),
+              patch.object(qa, "resolve_repro", side_effect=takeover),
+              patch.object(qa.subprocess, "check_output", side_effect=command),
+              patch.object(qa.subprocess, "run")):
+            with self.assertRaises(lease.LeaseLost):
+                qa.run_job(args, {"fixture": self.case | {"checkout": str(repo)}})
+        self.assertFalse(args.out.exists())
+
+    def test_stale_executor_cannot_publish_or_delete_the_next_owners_evidence(self):
+        repo = (self.root / "repo").resolve()
+        repo.mkdir()
+        home = self.root / "bulma"
+        slot = lease.Slot(home / str(repo).lstrip("/").replace("/", "-"))
+        out = self.root / "out"
+        pr = "https://github.com/example/checkout/pull/1"
+        args = SimpleNamespace(target="fixture", event="retry_1", pr=pr, out=out)
+        config = self.case | {"checkout": str(repo), "pr": pr, "head": "a" * 40}
+        clock = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        preview_reads = 0
+        new_claim = None
+
+        def command(argv, **_kwargs):
+            nonlocal clock, preview_reads, new_claim
+            if argv[0] == "git":
+                return str(repo)
+            if argv[0] == "gh":
+                preview_reads += 1
+                if preview_reads == 2:
+                    clock += timedelta(minutes=91)
+                    new_claim = slot.admit("qa-pr-2", "Next graph request")
+                    out.mkdir()
+                    (out / "proof.png").write_bytes(b"new owner")
+                return config["head"]
+            return self.browser(self.case["success_text"])(*argv)
+
+        with (patch.dict(os.environ, {"BULMA_HOME": str(home)}),
+              patch.object(lease, "now", side_effect=lambda: clock),
+              patch.object(qa.subprocess, "check_output", side_effect=command),
+              patch.object(qa.subprocess, "run")):
+            with self.assertRaisesRegex(lease.LeaseLost, "no longer holds the slot"):
+                qa.run_job(args, {"fixture": config})
+
+        self.assertEqual(new_claim["reclaimed"]["reason"], "expired")
+        self.assertEqual(lease.field(slot.jobs.read_text(), "qa_attempt"), new_claim["attempt"])
+        self.assertEqual((out / "proof.png").read_bytes(), b"new owner")
+        self.assertFalse((out / "result.json").exists())
+        self.assertFalse((out / "plan.json").exists())
 
 
 if __name__ == "__main__":

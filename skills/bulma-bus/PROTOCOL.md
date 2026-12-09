@@ -74,6 +74,7 @@ tracker_id:
 feature:
 payload_path:   # extra file if the body would be huge
 job_id:         # bus JOBS.md id when concurrent
+qa_attempt:     # reserved QA job and QA-to-triage round trip
 created_at:
 ```
 

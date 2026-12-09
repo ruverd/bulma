@@ -32,8 +32,12 @@ gist `.webm`. **Never** `gh gist create` on media.
 Write `$BODY`. Replace `VIDEO_PATH` with the recorded `.webm` so
 `gh --attach` can rewrite it. Then:
 
+Use the same bound lease attempt and set `$QA_PUBLISH` to the installed
+`publish-evidence.sh` path.
+
 ```bash
-../scripts/publish-evidence.sh \
+python3 "$QA_LEASE" --root "$BULMA_ROOT" run --progress "$QA_JOB" "$QA_ATTEMPT" -- \
+  "$QA_PUBLISH" \
   --repo "$REPO" --pr "$PR" --sha "$SHA" \
   --body-file "$BODY" \
   --video "$VIDEO" --artifacts .bulma-qa/artifacts
@@ -42,8 +46,9 @@ Write `$BODY`. Replace `VIDEO_PATH` with the recorded `.webm` so
 The script runs `gh pr comment --attach`. Use the printed
 `COMMENT_URL`. `gh` ≥ 2.99.
 
-If the script exits 2, still get a comment up with the printed
-`LOCAL_VIDEO` path — do **not** skip the comment.
+If the script exits 2, use the printed `LOCAL_VIDEO` path and keep the
+retry under the same guard. If the lease is lost, stop this attempt with
+the ownership diagnostic before retrying or writing a verdict.
 
 ## Body
 

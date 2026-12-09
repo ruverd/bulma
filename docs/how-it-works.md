@@ -123,7 +123,7 @@ instead of trying again.
 | `qa_fix_loops` | 2 | Endless QA fail, fix, and retest rounds. If the same problem comes back, the run stops at once, because a fix that did not hold once will not hold on the next try |
 | `ci_fix_loops` | 5 | Endless CI fix attempts |
 | `review_fix_loops`, `test_fix_loops` | 2 each | Endless loops inside delivery |
-| `qa_lease_minutes` | 90 | A crashed QA run blocking the queue. After 90 minutes, the next QA run takes the slot and says so |
+| `qa_lease_minutes` | 90 | A stalled QA run blocking the queue. After 90 minutes without progress and once any guarded command has exited, the next QA run can recover the slot |
 | Stack depth | 3 | Stages calling each other in a circle. developer, qa, triage is the deepest real chain |
 
 ## How Bulma gets better

@@ -186,73 +186,108 @@ An ordinary developer worker with green+MERGEABLE →
 [Enqueue or start QA](#enqueue-or-start-qa). CI pending → start
 `bulma-goal` loop for **that** PR (one loop per PR).
 
-## The QA slot is a lease, not a lock
+## QA lease
 
-A QA run reaches `verdict` only on the happy path. It also dies `handed_off`
-on a context limit, `escalated`, or with the session — and `verdict` is the
-only node that clears the slot. A dead claim therefore parks every later QA in
-`qa_waiting` for good, while the graph keeps answering with a queue position,
-which reads exactly like working software. So the claim carries a timestamp and
-expires.
+The graph and direct reproduction share the existing `$BULMA_ROOT` and
+`JOBS.md`. Use [scripts/qa_lease.py](scripts/qa_lease.py) for all QA slot
+and queue changes. It serializes registry edits and reserves the slot
+through each guarded command, while other graph requests can still queue.
 
 ```yaml
-qa_lease_minutes: 90   # default; raise on suites that legitimately run longer
+qa_lease_minutes: 90   # default; measured since the last recorded progress
 ```
 
-Claim = write `qa_active` and `qa_claimed_at` in the same edit.
+A claim records the job id, a unique `qa_attempt`, and the UTC timestamp
+in `qa_claimed_at`. Job ids can recur. A live claim for the same job is
+busy to a new invocation. Resume using the original job and attempt
+from that invocation or its matched handoff.
 
-The slot is **free** when any of these holds:
+The slot can be reclaimed after the configured interval without progress,
+or when the claiming job's directory disappears. A guarded command
+already in flight keeps the slot until it exits. Legacy claims with no
+attempt id still reserve the slot. A terminal legacy row (`done`,
+`done_notes`, `escalated`, `handed_off`, `blocked`) or a missing job
+directory is abandoned. A legacy claim with no usable timestamp can
+remain active until abandoned. A runner without an attempt id cannot
+resume or release a claim by matching the job id alone.
 
-| | Condition |
-|---|---|
-| 1 | `qa_active` is empty |
-| 2 | `qa_active` is **this** job id |
-| 3 | **expired** — `qa_claimed_at` is more than `qa_lease_minutes` in the past |
-| 4 | **abandoned** — the claiming job's row is terminal (`done`, `done_notes`, `escalated`, `handed_off`), or `jobs/<qa_active>/` is gone |
+### Check, run and renew
 
-**Renew** while you hold it. `execute` is the long node: rewrite
-`qa_claimed_at` every time you append to `FINDINGS.md`, so a slow but live QA
-never reads as expired.
+In the examples, `$QA_LEASE` is the installed absolute path to
+`bulma-bus/scripts/qa_lease.py`. Use the same root, job id and attempt id
+throughout the graph.
 
-**Take over** an expired or abandoned claim:
+```bash
+python3 "$QA_LEASE" --root "$BULMA_ROOT" check "$QA_JOB" "$QA_ATTEMPT"
+python3 "$QA_LEASE" --root "$BULMA_ROOT" run "$QA_JOB" "$QA_ATTEMPT" -- command arg
+python3 "$QA_LEASE" --root "$BULMA_ROOT" progress "$QA_JOB" "$QA_ATTEMPT"
+```
 
-1. Append to `log.md`: `<ISO> reclaim qa_active=<old> reason=expired|abandoned`,
-   and a `reclaim` row to `RUN_LOG.tsv` ([LEDGER.md](LEDGER.md)).
-2. Overwrite `qa_active` and `qa_claimed_at` with your own.
-3. Reset `.bulma-qa/STATE.md` from the template. The old STATE describes
-   another PR.
-4. Say in chat which claim you took and why. A silent takeover hides a crash
-   the user needs to know happened.
-
-**Release** on every terminal exit, not only `verdict`: `blocked`,
-`handed_off`, `escalated`, and the `stop` edges out of `resolve` and `plan`.
-Clear both fields, then dequeue. Releasing a slot you no longer hold is a
-no-op, so check `qa_active` is still your id first.
+- `check` gates node entry and resume. Get the attempt id from this run's
+  admission or prior handoff. Reading whichever attempt is current in
+  `JOBS.md` or the shared STATE would let a superseded run impersonate it.
+- `run` gates the effect itself. Use it for individual bounded commands
+  that operate on the browser or test environment, write shared QA or bus
+  state, publish evidence or issue the verdict. Put pipelines and shell
+  redirects inside the guarded command. Apply the same rule to nested
+  helpers and scripts. Keep idle waits and deliberation outside it.
+- `progress` refreshes the timestamp after a completed milestone, including
+  green steps, captured evidence, recorded findings and handoffs. Use
+  `run --progress` before the job and attempt arguments when completion of
+  the guarded command itself is the milestone. No timer renews the lease.
+- On lease loss (exit 75 with the ownership diagnostic), stop and report
+  the reason as an interrupted run. Preserve any attempt-local notes.
+  Leave the shared QA state, stack, evidence and result alone. Do not
+  publish a verdict, dequeue, or re-admit the old attempt.
 
 ## Enqueue or start QA
 
-Slot free by the table above.
+Prepare the full `QA_REQUEST` in a private file. Even standalone QA
+includes its PR and job id so a queued request can be replayed.
 
-1. Write `jobs/<id>/qa-request.md` (full `QA_REQUEST` body).
-2. **Free:** write `qa_active=<id>` and `qa_claimed_at=<ISO UTC>` in one
-   edit. Copy to `ENVELOPE.md`. Bus switch to `qa`.
-3. **Taken:** append `<id>` to `qa_waiting`. Do **not** switch.
-   Do **not** touch `.bulma-qa/STATE.md`. Chat: queue position.
+```bash
+python3 "$QA_LEASE" --root "$BULMA_ROOT" admit "$QA_JOB" --request "$REQUEST_FILE"
+```
 
-Triage stacked on QA still holds the slot (`qa_active` stays).
+- `queued` returns the FIFO position. The helper parks the request at
+  `jobs/<id>/qa-request.md`. Do not switch or change QA STATE.
+- `busy` for the same live job leaves that attempt in place. Resume only
+  with its already-bound attempt id.
+- `claimed` returns the reserved `job_id` and `attempt`. If the queue
+  already had a head, start that job first. A returned `position` tells
+  where the incoming job was parked. Copy the reserved job's request to
+  `ENVELOPE.md` with its attempt id and switch to QA. Bind the attempt
+  to the new QA STATE. The receiving QA node uses the reservation
+  without admitting it again. If the bus refuses the switch, release
+  the unused reservation without `--dequeue` and report the blocker.
+- `reclaimed` in a claim identifies the prior job, attempt and reason.
+  The helper records the takeover in `log.md` and `RUN_LOG.tsv`. Say
+  which claim was recovered and why. Under the new claim, reset the QA
+  STATE from the template. Retire an existing QA or triage stack frame
+  only when it belongs to the recovered attempt. Preserve unrelated
+  frames and route results only to the matching caller.
 
-## After a QA verdict
+Direct reproduction uses this same lease. It returns busy if the slot
+is occupied or the graph FIFO has waiting work.
 
-1. Write `QA_RESULT`. Pop. Run developer `apply_qa` for that job
-   **to completion** (do not skip).
-2. Clear `qa_active` and `qa_claimed_at`.
-3. If `qa_waiting` is non-empty: dequeue head → `qa_active`,
-   copy `jobs/<id>/qa-request.md` → `ENVELOPE.md`, push `qa`,
-   load QA graph. Reset `.bulma-qa/STATE.md` from the template
-   for the new PR.
+## Release and dequeue
 
-Standalone `/bulma-qa` (no developer on stack): same dequeue
-after verdict.
+Release on every terminal exit, including `blocked`, `handed_off`,
+`escalated`, and the stop edges from `resolve` and `plan`. For a verdict,
+write `QA_RESULT`, pop and run the matching caller's `apply_qa` before
+releasing. Triage on behalf of QA retains the originating attempt.
+
+```bash
+python3 "$QA_LEASE" --root "$BULMA_ROOT" release --dequeue "$QA_JOB" "$QA_ATTEMPT"
+```
+
+A matching live owner gets `released` or a new `claimed` receipt for
+the FIFO head. The next claim is reserved atomically with the release.
+On `claimed`, dispatch it using the same steps as admission. A repeat,
+expired or superseded release returns `not_owner` without editing
+`JOBS.md` or the queue.
+Direct reproduction releases without dequeueing. The next graph
+admission takes any queued head first.
 
 ## Anti-patterns
 

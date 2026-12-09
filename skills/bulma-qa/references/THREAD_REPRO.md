@@ -90,7 +90,10 @@ Use a QA fixture profile without external login, data, or billing dependencies.
 ## Call without Slack
 
 Use the same bounded case and QA lease from any host or directly from a
-terminal. Point at the host-approved registry and pass the case via stdin:
+terminal. The executor shares the [QA lease](../../bulma-bus/JOBS.md#qa-lease)
+with the graph. A busy lease or pending graph FIFO returns exit 75. A
+superseded attempt returns an operational blocker without saving a
+result or proof. PR metadata inspection for planning uses no QA slot. Point at the host-approved registry and pass the case via stdin:
 
 ```bash
 python3 scripts/thread-repro.py --registry "$QA_REGISTRY" \

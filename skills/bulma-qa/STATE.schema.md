@@ -22,3 +22,4 @@ init | resolving | planning | executing | triage_requested | verdict | done | bl
 | `video_url` | comment attachment (or empty if upload failed) |
 | `comment_url` | PR comment after verdict |
 | `job_id` | bus JOBS id (`qa-pr-N` / `dev-<ticket>`) |
+| `qa_attempt` | Lease attempt id bound to this run at admission |

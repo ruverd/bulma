@@ -8,10 +8,9 @@
 - Dispatch by loading the graph on this thread or by writing a bus envelope
   ([PROTOCOL.md](../../bulma-bus/PROTOCOL.md)). Never spawn `bulma_developer`,
   `bulma_qa` or any other graph type as a child.
-- QA goes through enqueue-or-start ([JOBS.md](../../bulma-bus/JOBS.md)). If
-  `qa_active` is another **live** PR, enqueue and say the queue position. An
-   expired or abandoned claim is free — `../../bulma-bus/JOBS.md`. Do not start a
-  second QA.
+- Run QA admission with the helper in
+  [JOBS.md](../../bulma-bus/JOBS.md#enqueue-or-start-qa). Dispatch the returned
+  reservation or report the queue position.
 - After dispatching, if work is still open, `schedule_wake`
   ([LOOP.md](../references/LOOP.md)) and stop.
 
