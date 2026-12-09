@@ -210,9 +210,10 @@ licenses.
 Bulma bundles [Kevin](skills/kevin/SKILL.md) for human-facing output. Setup
 installs it alongside the graphs; no Rust binary or model API is required.
 The default starter is `tony-stark`, with optional dry humor for ordinary
-conversation. Reviews use `professional-reviewer`; serious or uncertain contexts
-disable humor. Existing language preferences and technical output contracts stay
-in force. Legacy `unslop` calls forward to Kevin.
+conversation. Reviews default to `professional-reviewer`. Incidents, sensitive
+situations and external audiences suppress humor by default. Missing context
+alone allows light humor when the selected voice permits it. Language preferences
+and technical output contracts stay in force. Legacy `unslop` calls forward to Kevin.
 
 Supply a project `.kevin/config.json` for custom voices and routing. With the
 optional [Kevin CLI](https://github.com/ruverd/kevin), run `kevin voices`,

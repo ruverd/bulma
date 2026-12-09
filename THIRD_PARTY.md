@@ -23,5 +23,6 @@ Task playbook contracts and the project verification recipe adapt ideas from
 MIT © Lauren Tan. Bulma retains its own graph edges, host adapters and proof helpers.
 
 Communication uses [Kevin](https://github.com/ruverd/kevin), MIT © 2026 Kevin
-contributors, pinned at `69cc3fb`. See `skills/kevin/SOURCE.md` and its license.
+contributors. See [Kevin source](skills/kevin/SOURCE.md) for the pinned revision
+and [license](skills/kevin/LICENSE) for the license terms.
 `unslop` remains a compatibility alias to Kevin; its previous policy is replaced.
