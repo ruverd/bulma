@@ -4,6 +4,7 @@ status: init
 plan_mode: detailed
 quality_mode: deep
 validated_tree: ""
+publication_proof: ""
 spec_path: ""
 tickets_path: ""
 current_ticket: ""

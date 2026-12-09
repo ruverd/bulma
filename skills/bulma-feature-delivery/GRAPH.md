@@ -23,7 +23,8 @@ and tester. Review uses the host `development_review` primitive when locally
 configured; absent configuration keeps the existing separate session worker.
 One alternative attempt per round, operational fallback only, unchanged verdict
 criteria and round limits. A failed verdict is never an executor retry.
-After all tickets pass, capture final **evidence**, then ship.
+Bind the last ticket's validation gates to the final candidate using
+[PUBLICATION.md](PUBLICATION.md). Then capture **evidence** and ship.
 
 `implement*` is one fresh coder subagent **per ticket**. Verify the
 ticket before starting the next (bundled
@@ -82,7 +83,12 @@ are nodes (subagents where the adapter says so).
 | blast | done | **quality** |
 | quality | ok | **review** |
 | quality | blocked | **escalate** |
-| shipper | PR created | **ci_watch** |
+| shipper | publication revalidate: quality + attempts left | **quality** |
+| shipper | publication revalidate: review + attempts left | **review** (refresh affected quality first) |
+| shipper | publication revalidate: tester + attempts left | **tester** |
+| shipper | publication revalidate: evidence + attempts left | **evidence** |
+| shipper | publication blocked and verification cannot recover, or attempts exhausted | **escalate** |
+| shipper | PR created or recovered | **ci_watch** |
 | shipper | `--no-pr` | `done_local` |
 | ci_watch | all required green or verified stack-child out_of_scope | **done** |
 | ci_watch | fail + loops left | **implement** (fix, then quality/review/tester/evidence/shipper) |

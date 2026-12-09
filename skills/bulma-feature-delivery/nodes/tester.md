@@ -116,6 +116,9 @@ orchestrator.
 
 ## Capture and reuse
 
+For final validation, follow the [publication receipt contract](../PUBLICATION.md)
+for the exact argv and receipts required before push.
+
 Read the applicable selected playbook contract and complete its tester-owned
 proof rows. Read the content of each proof against acceptance; file existence
 alone is insufficient. Refactoring runs the equivalence helper on captured

@@ -40,6 +40,7 @@ done_report | escalated
 | `plan_mode` | compact or detailed; missing on resume means detailed |
 | `quality_mode` | focused or deep; recomputed from actual diff; unknown means deep |
 | `validated_tree` | tree identity shared by final review, tests and visual evidence |
+| `publication_proof` | Absolute path to the candidate-bound [publication proof](PUBLICATION.md), outside the checkout. Missing on older runs → revalidate before publication. |
 | `risk_reason` | one line, why this risk |
 | `route_confidence` | high \| medium \| low |
 | `route_reason` | one line, why this path |

@@ -291,3 +291,4 @@ echo "all passed"
 
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_feature_flow.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_delivery_stack.py"
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_delivery_publication.py"
