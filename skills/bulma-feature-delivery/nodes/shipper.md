@@ -12,7 +12,8 @@ Then the orchestrator runs **ci_watch** if a PR/MR exists.
 ## Sequence
 
 1. Pre-checks: review pass, tester pass, quality ok, final evidence current —
-   confirm recorded exit codes in the runtime receipts cited in STATE.
+   for external publication, use the [publication proof](../PUBLICATION.md)
+   assembled by the Graph Engineer.
    When tester's scoped checks apply, confirm their recorded results for this
    tree, including the feature coverage counts or evidenced no-code reason.
    If an older or resumed attempt lacks a required scoped result, return to
@@ -28,11 +29,13 @@ Then the orchestrator runs **ci_watch** if a PR/MR exists.
    is a resume receipt, never a reason to push or publish again. A closed
    unmerged PR or a changed base needs reconciliation before publication.
 5. Commit (cite ticket id if any). **No Co-Authored-By, no "Generated with", no trailers.**
-6. `git fetch origin && git rebase origin/<base>`. If the tree or base changes,
-   return to review, tester and final evidence before pushing. Preserve completed
-   decisions; revalidate affected contracts against the new base.
-   Then push (`-u`). `--force-with-lease` only after a rebase that rewrote
-   commits, and only on the task branch. Never `--force`. Never on main/master.
+6. For ordinary delivery, fetch and rebase onto the destination. For an
+   external push, use `scripts/publication.py push` as the push command,
+   following [PUBLICATION.md](../PUBLICATION.md). Run it after commit and
+   rebase. On `revalidate` or `blocked`, return its result to the Graph
+   Engineer and stop this publication attempt. On success, set upstream
+   tracking to the published task branch if applicable. A local-only run
+   without a push or PR/MR still follows the local done criteria.
    **Stack member:** use the assigned head, base, and position from STATE.
    Re-read origin and refuse publication if either the saved destination tip
    or the expected source tip drifted. Verify the candidate descends from
@@ -42,14 +45,18 @@ Then the orchestrator runs **ci_watch** if a PR/MR exists.
    fast-forward only. For the umbrella, package the validated existing head
    and skip the commit when the tree is clean. A base change goes back to
    combined validation or conflict handling before publish.
-7. Ready-for-review PR/MR with the ticket link. Body from
+7. Before a new or existing PR/MR write, require
+   `scripts/publication.py check` to succeed in the same invocation sequence.
+   On resuming after a successful push, use the same check before opening or
+   updating a PR/MR. A run that pushes without a PR/MR ends after the guarded
+   push. A read-only recovery of an already merged PR follows step 4.
+   Ready-for-review PR/MR with the ticket link. Body from
    [../templates/PR_BODY.md](../templates/PR_BODY.md). Inline the
    evidence fragment (`$BULMA_ROOT/.bulma-feature-delivery/pr-body-evidence.md`).
    **UI + `forge=github`:** load
    [before-and-after](../../before-and-after/SKILL.md). Attach the
    evidence PNGs with `format.sh` + `gh pr edit --attach`. Do not gist.
-   If the fragment has no PNGs yet, capture merge-base vs HEAD here.
-   Capture failure does not block the PR. A repo `pr-description`
+   If required PNGs are missing, return to evidence before publication. A repo `pr-description`
    skill may fill leftover fields. It is not the body.
    Keep the repo PR template and append missing **How to test** steps.
    Follow [PR run attribution](../../bulma-host/PR_ATTRIBUTION.md): append
@@ -63,11 +70,14 @@ Then the orchestrator runs **ci_watch** if a PR/MR exists.
 8. **Reviewers + assignee** per PRODUCT.md §6 (re-read at PR open).
    ```bash
    ME=$(gh api user --jq .login)
+   python3 <fd-skill>/scripts/publication.py check --repo "$WORKTREE" \
+     --head "$HEAD_BRANCH" --base "$BASE_BRANCH" --proof "$PUBLICATION_PROOF" &&
    python3 <fd-skill>/scripts/delivery_pr.py --repo "$REPO" --head "$HEAD_BRANCH" \
      --base "$BASE_BRANCH" --title "$TITLE" --body-file "$BODY_FILE" \
      --assignee "${ASSIGNEE:-$ME}"
    ```
-   For a stack member add `--position "$POSITION"` from STATE. The helper
+   For a stack member pass the applicable stack options to the publication
+   check and add `--position "$POSITION"` to the PR helper from STATE. The helper
    applies the same title position on a resumed open PR and verifies the
    result. Update the existing body/evidence using its URL and preserve the
    draft flag. With GitLab, use the same exact source and target checks,

@@ -78,6 +78,7 @@ def run(args):
     before = identity(args.repo, command, args.environment)
     capture = 'trail' if args.trail and log_capture_available() else 'file'
     argv = ['trail', 'run', '--', *command] if capture == 'trail' else command
+    started_at = time.time()
     started = time.monotonic()
     with (folder / 'output.log').open('wb') as log:
         try:
@@ -101,7 +102,7 @@ def run(args):
               'duration_ms': round((time.monotonic() - started) * 1000),
               'log': str(folder / 'output.log'),
               'log_sha256': hashlib.sha256((folder / 'output.log').read_bytes()).hexdigest(),
-              'recorded_at': time.time()}
+              'started_at': started_at, 'recorded_at': time.time()}
     write_json(folder / 'result.json', record)
     print(json.dumps({'evidence': str(folder / 'result.json'), 'exit_code': result,
                       'duration_ms': record['duration_ms'], 'capture': capture}))
