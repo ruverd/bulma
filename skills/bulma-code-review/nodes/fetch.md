@@ -58,11 +58,13 @@ enables [critic.md](critic.md).
 
 Do not guess risk. Do not skip the script.
 
-## 4.2 Carry-forward — light pass only, after Phase 1
+## 4.2 Carry-forward — after Phase 1
 
-Every entry in the prior marker's `open=` list must be resolved before this run
-can publish. Reads here are **outside** the light file cap, bounded by the
-10-entry list. Each re-read path is a `--allow-path` for bind-findings.py.
+Re-verify every entry in `prior_code_review.open` before this run can publish.
+Use the published review and its inline threads for evidence. These reads are
+outside the light file cap. Each re-read path is a `--allow-path` for
+bind-findings.py. Include the re-verified entries when consolidating the full
+pass or the batch results.
 
 | Entry | Action |
 |---|---|
@@ -89,6 +91,8 @@ not hold → carry the entry and answer the reason in one sentence with the
 
 **Deep** — run `scripts/batch-plan.py plan` first. When it says
 `"batched": true`, follow [batches.md](batches.md) instead of this section.
+For an explicit host requirement to cover the whole diff, run the plan with
+`--full-coverage` and use its file and hunk ledger.
 Otherwise `Read` each changed file in full, highest churn first, up to the cap.
 
 **Light** — do not Read whole files except §4.2 and up to 4 files to confirm a

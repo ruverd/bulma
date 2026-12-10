@@ -1,8 +1,8 @@
-# 4b. Batched deep pass — very large PRs only
+# 4b. Batched deep pass
 
-A normal PR, including a large one, never enters this node. Batches exist so a
-very large PR (a stack cleanup, a mass rename) gets full coverage instead of a
-partial review after 15 files.
+Batches give very large PRs a full review within the per-batch reading budget.
+A host that explicitly requires whole-diff coverage can request the same
+workflow for any PR size.
 
 ## When
 
@@ -11,6 +11,11 @@ Run after [fetch.md](fetch.md) §4.0 on a **deep** pass:
 ```bash
 python3 scripts/batch-plan.py plan --dir "$REVIEW_DIR"
 ```
+
+When the caller requires whole-diff coverage, add `--full-coverage` to
+the plan command. This checks that the pinned patch and changed-file stats
+agree and records the number of text hunks for each file in `batches.json`.
+Refresh the pinned diff if the patch is incomplete.
 
 | Output | Action |
 |---|---|
@@ -59,6 +64,13 @@ Each worker writes, in its batch dir:
 - `coverage.json` — one row per file in `FILES.txt`: `{"path", "checked"}`
 - `findings.json` — the findings from [review.md](review.md), before binding
 
+Under `--full-coverage`, include `"hunks": [1, 2, ...]` in each row. List the
+one-based indices of the hunks actually inspected, in that file's patch
+section. Use `[]` for a patch section without text hunks after inspecting its
+metadata. Set `checked` to the work performed on that file. Merge checks
+that the reported indices match the plan. The ledger records reviewer
+attestations and does not prove the quality of the analysis.
+
 A host without workers runs the batches one after another on the main thread,
 clearing file bodies from context between batches. Same outputs.
 
@@ -69,19 +81,22 @@ python3 scripts/batch-plan.py merge --dir "$REVIEW_DIR"
 ```
 
 The script writes the merged `coverage.json` and `findings.json` (deduplicated,
-blockers first) into `REVIEW_DIR`. Then continue at [review.md](review.md)
-Phase 10 (bind) with the full `PR_PATCH.diff` and the merged findings. Cross-batch
-classes collapse to one finding with `instances`, like any other pass.
+blockers first) into `REVIEW_DIR`. On success, the parent reconciles these
+findings with the re-verified carry-forward entries. Combine findings that
+share a cause and fix, preserving all affected `instances`. Keep independent
+failures as separate findings even when they fall under the same class or
+file. Continue at [review.md](review.md) Phase 10 (bind) with the full
+`PR_PATCH.diff` and the consolidated findings.
 
 | Exit | Meaning |
 |---|---|
-| 0 | every batch finished and every file has a coverage row |
-| 1 | a batch failed or left files unchecked; re-run only those batches once, then merge again. Still incomplete → no artifact this run; name the uncovered files in chat |
+| 0 | every batch finished, every file has a checked row and, for a full-coverage plan, every text hunk is accounted for |
+| 1 | a batch failed or left coverage gaps. Re-run the affected batches and merge again. If coverage remains incomplete, publish nothing and name the gaps in the private report |
 | 2 | manifest missing or for another head; re-plan |
 
-The critic ([critic.md](critic.md)), the verdict and the publish run **once**,
-on the merged ledger. Caps on published findings (10) and nits (5) apply to the
-whole PR, not per batch.
+The critic ([critic.md](critic.md)), verdict and publication run once on the
+consolidated ledger. Publish every confirmed material finding together. The
+nit cap applies to the whole PR.
 
 ## Publish
 

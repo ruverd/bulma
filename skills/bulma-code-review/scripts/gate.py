@@ -22,6 +22,7 @@ import hashlib
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,8 @@ BLOCKING_LABEL = re.compile(
 )
 PENDING_PREFIXES = ("open change request from ", "blocking review concern: ")
 DEEP_REASONS = {"coverage", "uncertainty", "critic_failed"}
+MATERIAL_SEVERITIES = ("blocker", "major", "medium")
+FINDING_TITLE = re.compile(r"^\d+\. [^\n]*?\*\*(.+?)\*\*", re.M)
 
 
 class Missing(Exception):
@@ -298,11 +301,38 @@ def needs_deep(reviews: list[dict[str, Any]], comments: list[dict[str, Any]], me
     pending = False
     for _, state, body in sorted(mine, key=lambda m: m[0]):
         mark = marker(body or "")
-        if state == "CHANGES_REQUESTED" or (state in ("DEFER", "COMMENTED") and mark.get("reason") in DEEP_REASONS):
+        dismissed_change_request = (
+            state == "DISMISSED" and mark.get("pass") in ("deep", "light")
+            and mark.get("open") not in (None, "-")
+        )
+        if (state == "CHANGES_REQUESTED" or dismissed_change_request
+                or (state in ("DEFER", "COMMENTED") and mark.get("reason") in DEEP_REASONS)):
             pending = True
         elif mark.get("pass") == "deep" and state != "DISMISSED":
             pending = False
     return pending
+
+
+def prior_code_review(sources: dict[str, Any], me: str) -> dict[str, Any] | None:
+    candidates = []
+    for review in flat(sources["reviews"]):
+        if login(review) != me or review.get("state") not in DECISIVE:
+            continue
+        mark = marker(review.get("body") or "")
+        if mark.get("sha") and mark["sha"] == review.get("commit_id") and mark.get("pass") in ("deep", "light"):
+            candidates.append((review.get("submitted_at") or "", review.get("html_url"), mark))
+    for comment in flat(sources["comments"]):
+        if login(comment) != me:
+            continue
+        body = comment.get("body") or ""
+        mark = marker(body)
+        if (body.startswith("## ⏸️ Deferred:") and mark.get("sha") and mark.get("reason") not in DEEP_REASONS
+                and mark.get("pass") in ("deep", "light")):
+            candidates.append((comment.get("created_at") or "", comment.get("html_url"), mark))
+    if not candidates:
+        return None
+    _, url, mark = max(candidates, key=lambda candidate: candidate[0])
+    return {"sha": mark["sha"], "url": url, "pass": mark["pass"], "open": mark.get("open", "-")}
 
 
 def template(body: str, head: str) -> list[str]:
@@ -319,6 +349,35 @@ def template(body: str, head: str) -> list[str]:
     mark = marker(body)
     if mark.get("sha") != head or mark.get("preflight") != "1":
         reasons.append("marker missing, or its sha/preflight do not match the head")
+    return reasons
+
+
+def material_findings(ledger: dict[str, Any]):
+    for bucket in ("kept", "body", "dropped"):
+        for finding in ledger[bucket]:
+            if finding["severity"] not in MATERIAL_SEVERITIES:
+                continue
+            if bucket == "dropped" and finding.get("pre_existing") is True:
+                continue
+            yield bucket, finding
+
+
+def change_request(body: str, ledger: dict[str, Any]) -> list[str]:
+    findings = [finding for _, finding in material_findings(ledger)]
+    if not findings:
+        return ["REQUEST_CHANGES needs a material finding in the bound ledger"]
+    reasons = []
+    titles = Counter(finding["title"] for finding in findings)
+    listed = Counter(FINDING_TITLE.findall(body))
+    for title in (titles - listed):
+        reasons.append(f"material finding missing from review body: {title}")
+    mark = marker(body)
+    counts = Counter(finding["severity"] for finding in findings)
+    if any(mark.get(f"{severity}s", "0") != str(counts[severity]) for severity in MATERIAL_SEVERITIES):
+        reasons.append("marker severity counts do not match the bound ledger")
+    keys = mark.get("open", "").split("|")
+    if len(keys) != len(findings) or len(set(keys)) != len(keys) or any(key in ("", "-") for key in keys):
+        reasons.append("marker open= must list one unique key per material finding")
     return reasons
 
 
@@ -342,13 +401,8 @@ def approval(args: argparse.Namespace, body: str, data: dict[str, Any], context:
     if not isinstance(ledger, dict):
         reasons.append("bound findings ledger missing (--ledger)")
     else:
-        for bucket in ("kept", "body", "dropped"):
-            for finding in ledger.get(bucket) or []:
-                if finding.get("severity") not in ("blocker", "major", "medium"):
-                    continue
-                if bucket == "dropped" and finding.get("pre_existing") is True:
-                    continue
-                reasons.append(f"{finding['severity']} in ledger ({bucket}): {finding.get('title', '?')}")
+        for bucket, finding in material_findings(ledger):
+            reasons.append(f"{finding['severity']} in ledger ({bucket}): {finding.get('title', '?')}")
     return reasons
 
 
@@ -367,7 +421,9 @@ def main() -> int:
     root = Path(args.dir)
     if args.context_only:
         try:
-            context = review_context(root, args.head, args.me, review_sources(root))
+            sources = review_sources(root)
+            context = review_context(root, args.head, args.me, sources)
+            context["prior_code_review"] = prior_code_review(sources, args.me)
         except (Missing, KeyError, TypeError, AttributeError) as exc:
             context = {"status": "unknown", "reasons": [f"gate could not read evidence: {exc}"]}
         print(json.dumps(context))
@@ -380,6 +436,14 @@ def main() -> int:
             reasons.append("payload commit_id is not the live head")
         if event not in ("APPROVE", "REQUEST_CHANGES"):
             reasons.append(f"event {event or 'missing'} is not a verdict: APPROVE, REQUEST_CHANGES, or DEFER as an issue comment")
+        if event == "REQUEST_CHANGES":
+            try:
+                ledger = load(Path(args.ledger)) if args.ledger else None
+                if not isinstance(ledger, dict):
+                    raise ValueError("expected bound findings")
+                reasons += change_request(body, ledger)
+            except (Missing, KeyError, TypeError, AttributeError, ValueError):
+                reasons.append("bound findings ledger missing or invalid for REQUEST_CHANGES")
         if event == "APPROVE":
             sources = review_sources(root)
             data = {

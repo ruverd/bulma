@@ -258,6 +258,18 @@ json.dump({"commit_id": head, "event": event, "body": body, "comments": []}, ope
 PY
 }
 
+write_change_request() {
+  write_payload REQUEST_CHANGES "pass=deep blockers=0 majors=0 mediums=1 reason=- open=acceptance:mutation-results risk=low critic=skip"
+  cp "$TMP/acceptance-bound.json" "$EV/bound.json"
+  python3 - "$EV/payload.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+payload = json.load(open(path))
+payload["body"] += "\n### ⚠️ Mediums\n1. **Missing mutation results**. Record the required CI evidence.\n"
+json.dump(payload, open(path, "w"))
+PY
+}
+
 gate() {
   status "$TMP/gate.out" python3 "$GATE" --dir "$EV" --payload "$EV/payload.json" --me review-bot \
     --head "$HEAD" --ledger "$EV/bound.json" "$@"
@@ -284,8 +296,30 @@ json.dump(ledger, open(path, 'w'))
 PY
   blocked_with "medium in ledger ($bucket)" || fail "gate: green CI must not hide medium in $bucket"
 done
-write_payload REQUEST_CHANGES "pass=deep blockers=0 majors=0 mediums=1 reason=- open=acceptance:mutation-results risk=low critic=skip"
+write_change_request
 [[ "$(gate)" == 0 ]] || fail "gate: acceptance medium must allow REQUEST_CHANGES"
+
+python3 - "$EV/bound.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+ledger = json.load(open(path))
+ledger["kept"].append({"severity": "blocker", "title": "Retry repeats write"})
+json.dump(ledger, open(path, "w"))
+PY
+blocked_with 'material finding missing from review body: Retry repeats write' \
+  || fail "gate: a partial change request must not discard a bound finding"
+python3 - "$EV/payload.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+payload = json.load(open(path))
+payload["body"] = payload["body"].replace("blockers=0", "blockers=1")
+payload["body"] = payload["body"].replace("open=acceptance:mutation-results",
+                                          "open=acceptance:mutation-results|src/a.ts:2:repeat-write")
+payload["body"] += "\n### 🛑 Blockers\n1. **Retry repeats write**. Keep the original result.\n"
+json.dump(payload, open(path, "w"))
+PY
+[[ "$(gate)" == 0 ]] || fail "gate: complete body-only change request must publish atomically"
+ok gate-consolidates-material-findings
 
 reset_evidence; write_payload APPROVE "pass=deep blockers=0 majors=0 mediums=1 reason=- open=- risk=low critic=skip"
 blocked_with 'marker still lists' || fail "gate: medium marker must block even without ledger finding"
@@ -510,7 +544,8 @@ blocked_with 'template row missing: Coverage' || fail "gate: missing row must bl
 
 for event in APPROVE REQUEST_CHANGES; do
   for mode in missing empty unknown undefined null auto known; do
-    reset_evidence; write_payload "$event" "$CLEAN"
+    reset_evidence
+    if [[ "$event" == REQUEST_CHANGES ]]; then write_change_request; else write_payload "$event" "$CLEAN"; fi
     python3 - "$EV/payload.json" "$mode" <<'PYTEST'
 import json, sys
 path, mode = sys.argv[1:]
@@ -532,7 +567,8 @@ PYTEST
       blocked_with 'template Model must contain only known identities' || fail "gate: $event must reject $mode attribution"
     fi
   done
-  reset_evidence; write_payload "$event" "$CLEAN"
+  reset_evidence
+  if [[ "$event" == REQUEST_CHANGES ]]; then write_change_request; else write_payload "$event" "$CLEAN"; fi
   python3 - "$EV/payload.json" <<'PYTEST'
 import json, sys
 p = json.load(open(sys.argv[1]))
@@ -767,6 +803,28 @@ assert '## 💬 Reviewed, no blockers' not in publish and 'bot_quorum' not in ve
 assert 'unlikely conditions' in review
 PY
 ok convergence-contract
+
+# A draft/conflict artifact does not replace findings from the last code review.
+reset_evidence
+cat >"$EV/reviews.json" <<'JSON'
+[[{"user":{"login":"review-bot"},"state":"DISMISSED","commit_id":"reviewed","html_url":"https://example.com/review",
+   "submitted_at":"2026-10-19T09:00:00Z",
+   "body":"<!-- bulma-review: v=1 pass=deep sha=reviewed blockers=1 majors=0 reason=- open=src/a.ts:2:repeat-write preflight=1 -->"},
+   {"user":{"login":"other-bot"},"state":"APPROVED","commit_id":"other",
+   "submitted_at":"2026-10-19T10:00:00Z","body":"<!-- bulma-review: v=1 pass=deep sha=other open=- -->"}]]
+JSON
+cat >"$EV/comments.json" <<'JSON'
+[[{"user":{"login":"review-bot"},"created_at":"2026-10-19T11:00:00Z",
+   "body":"## ⏸️ Deferred: repo#1\n\n<!-- bulma-review: v=1 pass=none sha=draft reason=draft open=- -->"}]]
+JSON
+python3 "$GATE" --context-only --dir "$EV" --head "$HEAD" --me review-bot >"$TMP/context.json"
+assert_json "$TMP/context.json" "d['status'] == 'clear' and d['prior_code_review'] == {
+  'sha': 'reviewed', 'pass': 'deep', 'open': 'src/a.ts:2:repeat-write', 'url': 'https://example.com/review'}"
+write_payload APPROVE "pass=light blockers=0 majors=0 reason=- open=- risk=low critic=skip"
+blocked_with 'needs pass=deep' || fail "gate: dismissal must not substitute for re-reviewing my earlier findings"
+write_payload APPROVE "$CLEAN"
+[[ "$(gate)" == 0 ]] || fail "gate: a clean deep follow-up can approve after dismissal"
+ok gate-preserves-prior-code-review
 
 # rebase-only detection: same change on a new base gives the same patch id
 G="$TMP/rebase"

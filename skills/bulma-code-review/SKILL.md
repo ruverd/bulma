@@ -108,11 +108,10 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
     commit cannot clear it.
 20. **Converge, do not loop.** One finding per defect class, with its other
     `instances`. A published finding is carried, never re-posted as new. A
-    rebase that keeps the same change re-verifies the ledger only. From my
-    third REQUEST_CHANGES on a PR, new majors in lines unchanged since my first
-    pass do not block, and the body asks the author to rethink the area
-    ([nodes/pass_decision.md](nodes/pass_decision.md) §Convergence). Proven
-    blockers always block.
+    rebase that keeps the same change re-verifies the ledger only. Compare the
+    behavior at the prior reviewed head before labeling a finding as new.
+    Combine every confirmed material finding in one review and preserve severity
+    across rounds ([nodes/pass_decision.md](nodes/pass_decision.md) §Convergence).
 21. **Project knowledge stays in the project.** Repo rules come from the
     repo's own files, including `REVIEW.md`. Domain facts come from the
     `## Gotchas` section of project memory ([bulma-memory](../bulma-memory/SKILL.md)).
@@ -122,9 +121,8 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
 
 | Budget | Deep | Light |
 |---|---|---|
-| Full files read | 15 (highest churn first) | 4 (only to confirm a suspicion) + carry-forward re-reads (§4.2, ≤10, outside the cap) |
+| Full files read | 15 (highest churn first) | 4 (only to confirm a suspicion) + carry-forward re-reads (§4.2, outside the cap) |
 | Codegraph / caller queries | 8 | 3 |
-| Findings published | 10 (blockers first) | 10 |
 | Nits published | 5, collapsed block, never inline | 5 |
 | Neighbour test files | inspect changed exports' tests and API contract mocks, within existing file/query caps | same |
 | Critic (risk=high only) | 1 spawn, 4 Reads, 2 new blockers | same |
@@ -137,7 +135,8 @@ Very large PR (more than 50 changed files, more than 5000 changed lines, or a
 diff the GitHub API refuses with HTTP 406): a deep pass runs in batches of at
 most 15 files, each with the deep caps, and merges them into **one** review
 artifact ([nodes/batches.md](nodes/batches.md)). Only `scripts/batch-plan.py`
-decides this. Smaller PRs never batch.
+decides this by default. Hosts that require whole-diff coverage use its explicit
+`--full-coverage` mode.
 
 ---
 

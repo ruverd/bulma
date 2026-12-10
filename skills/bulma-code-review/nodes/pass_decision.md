@@ -4,9 +4,12 @@
 gh pr view "$PR" --repo "$REPO" --json number,title,body,state,isDraft,mergeStateStatus,headRefOid,baseRefName,baseRefOid,headRefName,reviewDecision,latestReviews,additions,deletions,changedFiles
 ```
 
-Run [PREFLIGHT.md](../references/PREFLIGHT.md), then derive our prior artifacts
-from its cached reviews/comments. Filter by `$ME` only for this ledger, never
-for room evidence. Take our artifact with the latest timestamp. Parse its marker:
+Run [PREFLIGHT.md](../references/PREFLIGHT.md), then read our latest artifact
+for pass selection and the gate's separate `prior_code_review` for finding
+history. The latter names the SHA, URL, pass and open keys of our latest code
+review, even if it was dismissed or followed by a pre-diff defer. Use its
+cached body and inline comments to recover each finding and its evidence.
+Filter by `$ME` only for our ledger. Keep room evidence from all authors.
 
 ```
 <!-- bulma-review: v=1 pass=deep|light|none sha=<sha> blockers=<n> majors=<n> mediums=<n> reason=<slug>
@@ -16,8 +19,8 @@ for room evidence. Take our artifact with the latest timestamp. Parse its marker
 
 `round=` counts my REQUEST_CHANGES artifacts on this PR, this one included
 (`0` when this artifact is not a change request and none came before).
-`first=` is the head SHA of my first deep pass on this PR. Both feed
-§Convergence below. A marker without them counts its REQUEST_CHANGES reviews
+`first=` is the head SHA of my first deep pass on this PR. A marker without
+these fields counts its REQUEST_CHANGES reviews
 from the review list and takes `first=` from the oldest `pass=deep` marker.
 
 `reason=` carries the DEFER reason (`ci_red`, `ci_unknown`, `draft`,
@@ -27,11 +30,11 @@ is no COMMENT review verdict; older COMMENT markers are read as withdrawn.
 `pass=none` means the run stopped at a §3 gate and **read no code**. Any decision
 below that leads to APPROVE must check for a `pass=deep|light` marker first.
 
-`open=` lists every **blocker, major and medium** published by that run, max 10, `-` when
-none. Nits never enter the ledger — they are said once and never carried. It is the
-carry-forward ledger (§4.2): a light pass must re-verify each entry, because the
-incremental diff alone cannot prove a prior finding was addressed. Slugs are short
-kebab-case labels of the finding title. Acceptance mediums use
+`open=` lists every **blocker, major and medium** published by that run, `-`
+when none. Nits are said once and never carried. Re-verify each entry in the
+prior code review during both deep and light passes (§4.2). A draft, conflict,
+other pre-diff gate, or dismissal supplies no evidence that a finding was fixed.
+Slugs are short kebab-case labels of the finding title. Acceptance mediums use
 `acceptance:<criterion-slug>` instead of a code location. Older markers without
 `mediums=` mean zero mediums; all new markers include the count.
 
@@ -44,7 +47,7 @@ promotion. Run a fresh deep pass under the new rules, preserving prior findings.
 | Last artifact | Decision |
 |---|---|
 | none | **deep** |
-| `open=` contains an acceptance key | recheck PR evidence and waivers even on an unchanged SHA before skip; changed evidence needs a fresh verdict, APPROVE after our change request still requires deep |
+| `prior_code_review.open` contains an acceptance key | recheck PR evidence and waivers even on an unchanged SHA before skip; changed evidence needs a fresh verdict, APPROVE after our change request still requires deep |
 | `sha == headRefOid`, state APPROVED or CHANGES_REQUESTED | **skip** — post nothing, report in chat |
 | `sha == headRefOid`, DEFERRED `pass=deep\|light`, `reason=ci*` or `review_pending`, that gate now clear (CI green or `out_of_scope`; the change request approved or dismissed), `blockers=0 majors=0 mediums=0` | **promote** — §8.1, refresh case evidence |
 | `sha == headRefOid`, COMMENTED (any reason, older runs) | **deep** — a COMMENT is not a verdict. Post one |
@@ -53,8 +56,8 @@ promotion. Run a fresh deep pass under the new rules, preserving prior findings.
 | `sha == headRefOid`, DEFERRED, the gated condition still holds (not `ci_pending`, not `review_context`, not `review_context_unknown`) | **skip** — report the same reason in chat, post nothing |
 | `sha == headRefOid`, DEFERRED with `reason=uncertainty`, `coverage`, `critic_failed` or `head_changed` (withdrawn) | **deep** — re-review and post a code verdict |
 | `sha == headRefOid`, DEFERRED `reason=review_context` or `review_context_unknown` | **deep** — that defer skipped the diff. Review it |
-| `sha != headRefOid`, prior marker `pass=none` | **deep** on the full diff — no prior pass to be incremental against |
-| any `sha`, my latest decisive artifact is REQUEST_CHANGES, or a DEFER/COMMENT with `reason=coverage\|uncertainty\|critic_failed`, with no deep pass of mine after it | **deep** on the full PR diff, carry-forward still applies |
+| `sha != headRefOid`, latest marker `pass=none` | **deep** on the full diff; use any earlier code review for carry-forward |
+| any `sha`, my last change request (including a dismissed code review with open findings), or a DEFER/COMMENT with `reason=coverage\|uncertainty\|critic_failed`, with no deep pass of mine after it | **deep** on the full PR diff, carry-forward still applies |
 | `sha != headRefOid`, prior marker `pass=deep\|light`, same content (§Rebase only) | **rebase** — re-verify the ledger, no new diff review |
 | `sha != headRefOid`, prior marker `pass=deep\|light` | **light** on `sha..headRefOid` |
 
@@ -116,22 +119,31 @@ Two agents can trade fixes and reviews for many rounds when every deep pass
 finds something new in code that was there from the start. That costs a
 commit and a review per round and teaches the author nothing.
 
-Compute `round` before Phase 1. When this pass would be my third or later
-REQUEST_CHANGES on the PR (`round >= 3`):
+Before reviewing a new head, use the previous code review to map the fix and
+its callers. Read the delta from that SHA to the pinned head, then complete the
+selected pass. A host requiring whole-diff review still completes every batch.
+Use the full diff to check the PR's contract, including the affected rollout,
+retry and negative paths where they apply.
 
-- A **new** finding (not in the `open=` ledger) whose lines did not change
-  in `first..headRefOid` is a blocker or it is silent. Majors there go to the
-  Nits block once, prefixed "Missed in my earlier passes". The author
-  already had them in front of me.
-- Required acceptance evidence remains mandatory across rounds; code-line convergence does not downgrade its medium finding.
-- Blockers, carried findings and anything in lines changed since `first`
-  keep their severity. Convergence never hides a proven defect.
-- The body adds one paragraph under the summary: this is my `<n>`th change
-  request, the area the findings keep coming from, and the change in
-  approach I would make there. Do not list the findings again in it.
+For each material finding, compare the actual trigger and affected behavior
+against the prior reviewed SHA and, when needed, an earlier reviewed SHA:
 
-A finding I already published is carried (§4.2), never posted as new. A nit
-is said once on the PR and never again.
+- A published issue that still reproduces is carried. Keep its key if the
+  anchor moves or its manifestation changes. Mention what the fix addressed
+  and what still fails.
+- If the same problem was reachable on an earlier reviewed SHA but absent from
+  our published findings, say it was missed and cite that SHA.
+- If the behavior first became reachable or worsened after the last reviewed
+  SHA, cite the causal change. An unchanged finding location can still have
+  a new caller or a changed contract.
+- If the older behavior cannot be established, record that limit. A diff
+  anchor, renamed file, first-pass SHA, or review count alone does not prove
+  when the problem began.
+
+This history does not change severity. Apply the standard comparison against
+the PR base for defects that predate the PR itself. Recheck mandatory evidence
+on each pass. Keep `round` and `first` as history in the marker. When the same
+area keeps breaking, explain the common cause once in the summary.
 
 ## Retained analysis from pending CI
 

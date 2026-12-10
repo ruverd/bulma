@@ -2,16 +2,17 @@
 """Split a very large PR into review batches, then merge the batch results.
 
 plan   reads the collected snapshot (files.json, PR_PATCH.diff, snapshot.json)
-       and decides whether the PR is very large. Only then does it write
-       batches.json and batches/<NN>/{FILES.txt,PATCH.diff}. Hotspot files go
+       and writes batches.json and batches/<NN>/{FILES.txt,PATCH.diff} for
+       very large PRs or when --full-coverage is requested. Hotspot files go
        first; files from the same directory stay together.
 merge  reads batches/<NN>/{coverage.json,findings.json} and writes the merged
        coverage.json and findings.json for the one review artifact. Exit 1
-       when a batch is missing or left a file without a coverage row.
+       when a batch is missing or left a file or required hunk unchecked.
 """
 from __future__ import annotations
 
 import argparse
+import codecs
 import importlib.util
 import json
 import re
@@ -23,7 +24,8 @@ VERY_LARGE_CHURN = 5000
 MAX_FILES = 15
 MAX_CHURN = 1500
 SEVERITY = {"blocker": 0, "major": 1, "medium": 2, "minor": 2, "nit": 3}
-GIT_B = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+GIT_B = re.compile(r'^diff --git ("a/(?:[^"\\]|\\.)*"|a/.+?) ("b/(?:[^"\\]|\\.)*"|b/.+)$')
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@", re.M)
 MECHANICAL_SUFFIXES = (".lock", ".snap", ".min.js", ".map", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp")
 MECHANICAL_NAMES = frozenset({"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock"})
 
@@ -79,7 +81,11 @@ def split_patch(patch: str) -> dict[str, str]:
         if match:
             flush()
             current = [line]
-            names = (match.group(1), match.group(2))
+            names = tuple(
+                codecs.escape_decode(name[1:-1].encode())[0].decode("utf-8", "surrogateescape")[2:]
+                if name.startswith('"') else name[2:]
+                for name in match.groups()
+            )
             continue
         current.append(line)
     flush()
@@ -123,15 +129,30 @@ def plan_batches(files: list[dict], max_files: int, max_churn: int) -> list[list
     return batches
 
 
-def plan(directory: Path, max_files: int, max_churn: int) -> dict:
+def plan(directory: Path, max_files: int, max_churn: int, full_coverage: bool = False) -> dict:
     snapshot = json.loads((directory / "snapshot.json").read_text())
     files = flat_files(directory)
     large, reason = very_large(files, snapshot)
     out = directory / "batches.json"
-    if not large:
+    if not large and not full_coverage:
         out.unlink(missing_ok=True)
         return {"batched": False, "reason": reason}
+    out.unlink(missing_ok=True)
     sections = split_patch((directory / "PR_PATCH.diff").read_text(encoding="utf-8", errors="replace"))
+    hunk_counts = {}
+    if full_coverage:
+        reason = "full_coverage"
+        for item in files:
+            path = item["filename"]
+            section = sections.get(path)
+            if section is None:
+                raise ValueError(f"no diff section for {path}; refresh the pinned patch")
+            hunks = HUNK.split(section)[1:]
+            added = sum(line.startswith("+") for hunk in hunks for line in hunk.split("\n")[1:])
+            deleted = sum(line.startswith("-") for hunk in hunks for line in hunk.split("\n")[1:])
+            if (added, deleted) != (int(item.get("additions") or 0), int(item.get("deletions") or 0)):
+                raise ValueError(f"diff line counts do not match the file list for {path}; refresh the pinned patch")
+            hunk_counts[path] = len(hunks)
     batches = plan_batches(files, max_files, max_churn)
     listing = []
     for index, batch in enumerate(batches, 1):
@@ -157,6 +178,8 @@ def plan(directory: Path, max_files: int, max_churn: int) -> dict:
             "mechanical": all(mechanical(p) for p in paths),
             "missing_patch": [p for p in paths if p not in sections],
         })
+        if full_coverage:
+            listing[-1]["hunk_counts"] = {path: hunk_counts[path] for path in paths}
     result = {"head": snapshot["head"], "base": snapshot["base"], "reason": reason,
               "changed_files": len(files), "batches": listing}
     out.write_text(json.dumps(result, indent=2))
@@ -165,7 +188,8 @@ def plan(directory: Path, max_files: int, max_churn: int) -> dict:
 
 def finding_key(finding: dict) -> tuple:
     return (str(finding.get("path") or ""), str(finding.get("line") or ""),
-            str(finding.get("class") or finding.get("title") or ""))
+            str(finding.get("title") or finding.get("class") or ""),
+            str(finding.get("criterion") or ""), str(finding.get("evidence_url") or ""))
 
 
 def merge(directory: Path) -> tuple[dict, bool]:
@@ -187,14 +211,37 @@ def merge(directory: Path) -> tuple[dict, bool]:
             uncovered.extend(batch["files"])
             continue
         if isinstance(found, dict):
-            found = found.get("findings", [])
-        rows = [dict(row, batch=batch["id"]) for row in rows if isinstance(row, dict)]
-        checked = {row.get("path") or row.get("file") for row in rows}
-        uncovered.extend(p for p in batch["files"] if p not in checked)
-        coverage.extend(rows)
-        for item in found:
-            if not isinstance(item, dict):
+            found = found.get("findings")
+        if (not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows)
+                or not isinstance(found, list) or not all(isinstance(item, dict) for item in found)):
+            missing_batches.append(batch["id"])
+            uncovered.extend(batch["files"])
+            continue
+        expected = set(batch["files"])
+        reported = {}
+        for row in rows:
+            path = row.get("path") or row.get("file")
+            if path not in expected:
                 continue
+            if path in reported:
+                reported[path] = None
+                continue
+            checked = row.get("checked")
+            hunks = row.get("hunks")
+            counts = batch.get("hunk_counts")
+            if checked is not True and not (isinstance(checked, str) and checked.strip()):
+                reported[path] = None
+            elif counts is not None and (
+                not isinstance(hunks, list)
+                or not all(type(number) is int for number in hunks)
+                or sorted(hunks) != list(range(1, counts[path] + 1))
+            ):
+                reported[path] = None
+            else:
+                reported[path] = dict(row, batch=batch["id"])
+        uncovered.extend(path for path in batch["files"] if not reported.get(path))
+        coverage.extend(row for row in reported.values() if row is not None)
+        for item in found:
             key = finding_key(item)
             previous = findings.get(key)
             if previous is None or SEVERITY.get(item.get("severity"), 9) < SEVERITY.get(previous.get("severity"), 9):
@@ -221,10 +268,12 @@ def main() -> int:
     parser.add_argument("--dir", type=Path, required=True, help="review_dir with a collected snapshot")
     parser.add_argument("--max-files", type=int, default=MAX_FILES)
     parser.add_argument("--max-churn", type=int, default=MAX_CHURN)
+    parser.add_argument("--full-coverage", action="store_true",
+                        help="plan any PR size and require per-hunk coverage when merging that plan")
     args = parser.parse_args()
     try:
         if args.action == "plan":
-            print(json.dumps(plan(args.dir, args.max_files, args.max_churn)))
+            print(json.dumps(plan(args.dir, args.max_files, args.max_churn, args.full_coverage)))
             return 0
         summary, complete = merge(args.dir)
         print(json.dumps(summary))

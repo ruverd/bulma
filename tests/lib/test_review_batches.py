@@ -35,6 +35,40 @@ class BatchTest(unittest.TestCase):
         self.assertFalse(m.plan(self.root, 15, 1500)['batched'])
         self.assertFalse((self.root / 'batches.json').exists())
 
+    def test_explicit_full_coverage_requires_each_hunk(self):
+        self.write(['src/a.ts'], churn=1)
+        self.assertTrue(m.plan(self.root, 15, 1500, full_coverage=True)['batched'])
+        batch = self.root / 'batches/01'
+        (batch / 'findings.json').write_text('[]')
+        for hunks in (None, [], [1, 1], [True], [2], [1]):
+            with self.subTest(hunks=hunks):
+                row = {'path': 'src/a.ts', 'checked': 'logic'}
+                if hunks is not None:
+                    row['hunks'] = hunks
+                (batch / 'coverage.json').write_text(json.dumps([row]))
+                summary, complete = m.merge(self.root)
+                self.assertEqual(complete, hunks == [1] and type(hunks[0]) is int)
+                self.assertEqual(summary['uncovered'], [] if complete else ['src/a.ts'])
+
+    def test_full_coverage_rejects_incomplete_patch(self):
+        self.write(['src/a.ts'], churn=2)
+        with self.assertRaisesRegex(ValueError, 'diff line counts do not match'):
+            m.plan(self.root, 15, 1500, full_coverage=True)
+        self.assertFalse((self.root / 'batches.json').exists())
+
+    def test_full_coverage_accepts_metadata_for_quoted_rename(self):
+        path = 'src/café.ts'
+        self.write([path], churn=0)
+        (self.root / 'PR_PATCH.diff').write_text(
+            'diff --git a/src/old.ts "b/src/caf\\303\\251.ts"\n'
+            'similarity index 100%\nrename from src/old.ts\nrename to "src/caf\\303\\251.ts"\n')
+        m.plan(self.root, 15, 1500, full_coverage=True)
+        batch = self.root / 'batches/01'
+        (batch / 'findings.json').write_text('[]')
+        (batch / 'coverage.json').write_text(json.dumps(
+            [{'path': path, 'checked': 'rename metadata', 'hunks': []}]))
+        self.assertTrue(m.merge(self.root)[1])
+
     def test_api_refusal_batches_even_when_few_files(self):
         self.write(['src/a.ts'], diff_source='local')
         self.assertTrue(m.plan(self.root, 15, 1500)['batched'])
@@ -80,7 +114,9 @@ class BatchTest(unittest.TestCase):
                 rows = rows[:-1]
             (folder / 'coverage.json').write_text(json.dumps(rows))
             found = [{'path': batch['files'][0], 'line': 2, 'severity': 'nit', 'class': 'naming'},
-                     {'severity': 'nit', 'title': 'Validation evidence'}]
+                     {'severity': 'nit', 'title': 'Validation evidence',
+                      'criterion': 'Record mutation-red results',
+                      'evidence_url': 'https://example.com/ticket/123'}]
             if index == 0:
                 found.append({'severity': 'medium', 'title': 'Validation evidence',
                               'kind': 'acceptance', 'axis': 'spec',
@@ -101,12 +137,37 @@ class BatchTest(unittest.TestCase):
         folder = self.root / batches[1]['dir']
         (folder / 'coverage.json').write_text(json.dumps([{'path': p} for p in batches[1]['files']]))
         summary, complete = m.merge(self.root)
+        self.assertFalse(complete)
+        self.assertEqual(summary['uncovered'], batches[1]['files'])
+        (folder / 'coverage.json').write_text(json.dumps(
+            [{'path': p, 'checked': 'logic'} for p in batches[1]['files']]))
+        summary, complete = m.merge(self.root)
         self.assertTrue(complete)
         self.assertEqual(summary['covered_files'], summary['changed_files'])
         (self.root / batches[2]['dir'] / 'findings.json').unlink()
         summary, complete = m.merge(self.root)
         self.assertFalse(complete)
         self.assertEqual(summary['missing_batches'], [batches[2]['id']])
+
+    def test_merge_preserves_independent_findings_at_same_anchor(self):
+        self.write(['src/a.ts'], diff_source='local')
+        m.plan(self.root, 15, 1500)
+        batch = self.root / 'batches/01'
+        (batch / 'coverage.json').write_text('[{"path":"src/a.ts","checked":"logic"}]')
+        shared = {'path': 'src/a.ts', 'line': 2, 'class': 'retry'}
+        findings = [
+            dict(shared, title='Retry repeats write', severity='major'),
+            dict(shared, title='Retry drops audit', severity='major'),
+            dict(shared, title='Retry repeats write', severity='blocker'),
+        ]
+        (batch / 'findings.json').write_text(json.dumps(findings))
+        summary, complete = m.merge(self.root)
+        self.assertTrue(complete)
+        self.assertEqual(summary['findings']['blocker'], 1)
+        self.assertEqual(summary['findings']['major'], 1)
+        merged = json.loads((self.root / 'findings.json').read_text())
+        self.assertEqual([finding['title'] for finding in merged],
+                         ['Retry repeats write', 'Retry drops audit'])
 
     def test_merge_refuses_stale_manifest(self):
         self.plan_large()

@@ -17,8 +17,8 @@ A retained analysis is never approval authorization; preflight and gate.py still
 
 ### Review (APPROVE / REQUEST_CHANGES)
 
-One atomic call. Findings with `in_diff: true` become inline comments; every other
-finding goes in the body.
+One atomic call. Put every material finding from the final bound ledger in
+the body. Findings with valid patch anchors can also get inline comments.
 
 Never call the reviews endpoint on its own. The gate and the POST are one
 command, so an APPROVE the gate rejects is never sent:
@@ -42,8 +42,11 @@ approval on the head does not change an APPROVE.
 | 4 | nothing posted yet. Another reviewer's change request (not dismissed) or blocking review concern is open. Post the same body as a DEFER issue comment, header `## ⏸️ Deferred: <repo>#<pr>`, marker `reason=review_pending` and the reviewed `pass=`. Link their review. Say the diff was reviewed and found clean. Do not dismiss my approval |
 | 5 | nothing posted yet. CI or evidence could not be read. Post a DEFER issue comment, marker `reason=ci_unknown`, CI cell `not verified (tooling)`. Put every other gate line in the private job report, not on the PR. Do not dismiss my approval |
 
-REQUEST_CHANGES payloads pass through the gate too; it checks
-their template rows, marker and `commit_id`.
+For REQUEST_CHANGES, copy each final ledger title in bold into its own
+numbered body entry, including acceptance findings. The gate checks these
+titles, the severity totals and the number of unique `open=` keys against
+the ledger. Fix a missing entry in the same payload before posting. Keep the
+summary concise so there is room for all material findings in the body.
 
 `422` means an invalid position and kills the whole review atomically. Retry
 **once** with `comments: []` and all findings in the body, then record
@@ -86,11 +89,11 @@ for the shared known-only formatter and identity provenance rules.
 1. `src/x.ts:42`. **Retry keeps the old count.** If the user retries after a failure, `attempts` still has the old number and the cap never fires. Reset it before the new run.
 
 ### ⚠️ Majors
-1. `src/y.ts:10`. Empty list has no test. Add one that asserts the empty state.
-2. `src/a.ts:42`. Seat cap is not checked again before the write. Validate there. _(still open from 9b2f1ac)_
+1. `src/y.ts:10`. **Empty list has no test.** Add one that asserts the empty state.
+2. `src/a.ts:42`. **Seat cap is not checked again before the write.** Validate there. _(still open from 9b2f1ac)_
 
 ### ⚠️ Mediums
-1. [Acceptance criterion](https://example.com/ticket). Required mutation-red results are absent from the PR body and replies. Add the three failing test names and results, or an accepted waiver.
+1. **Required mutation-red results are absent.** [Acceptance criterion](https://example.com/ticket). Add the three failing test names and results, or an accepted waiver.
 
 ### 🔎 Not verified
 - api-v2's response to a duplicate submit was not readable from here. I assumed a 409; without it this path double-writes.
@@ -133,9 +136,7 @@ whether there is work to do.
 `Review focus` names the one to three hunks where judgement adds
 the most: product intent, a pattern others will copy, a risky rule, taste in
 UI. Everything else the checks above already covered. Write "spot check" when
-nothing stands out, and never use it to repeat a finding. On round 3 or later
-(§Convergence in [pass_decision.md](pass_decision.md)), the step-back
-paragraph goes right after the count line.
+nothing stands out, and never use it to repeat a finding.
 
 The marker is written on **every** artifact, including gate DEFERs (`pass=none`,
 `open=-`). Without it the next run loses the ledger and re-reviews from scratch.

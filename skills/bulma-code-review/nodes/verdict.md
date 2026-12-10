@@ -55,8 +55,7 @@ not prove that earlier CI or review-context evidence is still current.
 
 Pending CI is checked before selecting a publication verdict, including REQUEST_CHANGES.
 
-Apply [pass_decision.md](pass_decision.md) §Convergence first when this would
-be my third or later REQUEST_CHANGES on the PR.
+Apply [pass_decision.md](pass_decision.md) §Convergence on re-review.
 
 Carried findings that still reproduce (§4.2) count exactly like new ones. APPROVE
 requires zero surviving blockers, majors and mediums, new **and** carried. Nits ride
