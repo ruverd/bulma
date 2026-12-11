@@ -5,6 +5,7 @@ import concurrent.futures
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import subprocess
 
 THREADS = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
@@ -14,7 +15,7 @@ THREADS = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:Strin
  nodes { id isResolved isOutdated comments(first:1) {
  nodes { databaseId url author { login } body } } }
  } } } }'''
-ARTIFACTS = ('AC.md', 'bound.json', 'coverage.json', 'analysis.json')
+ARTIFACTS = ('AC.md', 'bound.json', 'coverage.json', 'analysis.json', 'behavior-checks.json')
 FAILED_RUN = {'failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required', 'stale'}
 RUN_FIELDS = ('databaseId', 'name', 'status', 'conclusion', 'workflowName',
               'headSha', 'attempt', 'url')
@@ -181,14 +182,18 @@ def collect(repo, number, directory, checkout=None):
     if revision(before) != revision(after):
         raise ValueError('PR changed during snapshot; retry collection')
     file_pages = json.loads(values['files.json'])
-    if sum(len(page) for page in file_pages) != after.get('changed_files', sum(len(page) for page in file_pages)):
+    files = [item for page in file_pages for item in page]
+    if len(files) != after.get('changed_files', len(files)):
         raise ValueError('incomplete full PR file list')
     paths = set()
-    for page in file_pages:
-        for item in page:
-            paths.add(item['filename'])
-            if item.get('previous_filename'):
-                paths.add(item['previous_filename'])
+    for item in files:
+        paths.add(item['filename'])
+        if item.get('previous_filename'):
+            paths.add(item['previous_filename'])
+    classify = runpy.run_path(str(Path(__file__).with_name('classify-risk.py')))['classify']
+    risk = classify(sorted(paths), values['PR_PATCH.diff'].decode('utf-8', errors='replace'),
+                    changed_files=len(files),
+                    churn=sum((item.get('additions') or 0) + (item.get('deletions') or 0) for item in files))
     # Commit a complete batch only. The marker is written last.
     for name, content in values.items():
         (directory / name).write_bytes(content)
@@ -196,7 +201,7 @@ def collect(repo, number, directory, checkout=None):
     (directory / 'rollup.json').write_text(json.dumps(rollup))
     (directory / 'PR_FILES.txt').write_text('\n'.join(sorted(paths)) + '\n')
     (directory / 'pr.json').write_text(json.dumps(after))
-    snapshot = {'repo': repo, 'pr': number, **revision(after), 'diff_source': diff_source}
+    snapshot = {'repo': repo, 'pr': number, **revision(after), 'diff_source': diff_source, 'risk': risk}
     marker.write_text(json.dumps(snapshot))
     return snapshot
 
@@ -233,7 +238,7 @@ def valid(directory, context):
         return (cache['key'] == key(directory, context)
                 and set(cache['artifacts']) == set(ARTIFACTS)
                 and all(sha((directory / n).read_bytes()) == h for n, h in cache['artifacts'].items()))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
 

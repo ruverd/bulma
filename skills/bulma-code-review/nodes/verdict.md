@@ -120,6 +120,8 @@ re-run every approval gate, including room and head-bound CI. CI that is
 the approve." Name the
 sensitive-path list in the private job report. It does not block promotion.
 Older markers without preflight/one-hop evidence require a fresh deep pass.
+Promotion also needs the original head-pinned behavior checks. If that
+record is missing, run the normal deep pass before promotion.
 Apply the [case evidence refresh](../references/PREFLIGHT.md#case-level-ci-evidence)
 before promotion. If this requires a new review, use the normal pass and bind
 its findings. Otherwise write `bound.json` as

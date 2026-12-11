@@ -85,8 +85,9 @@ blockers first) into `REVIEW_DIR`. On success, the parent reconciles these
 findings with the re-verified carry-forward entries. Combine findings that
 share a cause and fix, preserving all affected `instances`. Keep independent
 failures as separate findings even when they fall under the same class or
-file. Continue at [review.md](review.md) Phase 10 (bind) with the full
-`PR_PATCH.diff` and the consolidated findings.
+file. Complete [Phase 9d](review.md#phase-9d--behavior-checks-across-files)
+on the full patch and add its findings to the merged list. Continue at Phase 10
+(bind) with `PR_PATCH.diff` and the consolidated findings.
 
 | Exit | Meaning |
 |---|---|

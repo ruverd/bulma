@@ -233,6 +233,9 @@ EOF
   echo "{\"head\":\"$HEAD\",\"state\":\"SUCCESS\",\"error\":null}" >"$EV/rollup.json"
   echo '[[]]' >"$EV/statuses.json"
   rm -f "$EV/review-context.json" "$EV/inline.json"
+  rm -f "$EV/snapshot.json"
+  printf '{"head":"%s","no_behavior_change":"Only the wording of a contributor guide changed."}\n' "$HEAD" \
+    >"$EV/behavior-checks.json"
   echo '[]' >"$EV/signoff.json"
   echo '{"kept":[],"body":[],"dropped":[]}' >"$EV/bound.json"
 }
@@ -259,7 +262,7 @@ PY
 }
 
 write_change_request() {
-  write_payload REQUEST_CHANGES "pass=deep blockers=0 majors=0 mediums=1 reason=- open=acceptance:mutation-results risk=low critic=skip"
+  write_payload REQUEST_CHANGES "${1:-pass=deep risk=low critic=skip} blockers=0 majors=0 mediums=1 reason=- open=acceptance:mutation-results"
   cp "$TMP/acceptance-bound.json" "$EV/bound.json"
   python3 - "$EV/payload.json" <<'PY'
 import json, sys
@@ -587,6 +590,96 @@ blocked_with 'blocker in ledger (body)' || fail "gate: body blocker must block"
 
 reset_evidence; write_payload APPROVE "pass=deep blockers=0 majors=0 reason=- open=- risk=high critic=failed"
 blocked_with 'risk=high but critic=failed' || fail "gate: failed critic must block"
+
+for scenario in 'APPROVE deep high ran' 'REQUEST_CHANGES deep high ran' \
+    'APPROVE deep low skip' 'APPROVE light low skip' 'REQUEST_CHANGES light low skip'; do
+  read -r event pass risk critic <<<"$scenario"
+  scope="pass=$pass risk=$risk critic=$critic"
+  reset_evidence
+  unlink "$EV/behavior-checks.json"
+  if [[ "$event" == REQUEST_CHANGES ]]; then
+    write_change_request "$scope"
+  else
+    write_payload APPROVE "$scope blockers=0 majors=0 reason=- open=-"
+  fi
+  blocked_with 'behavior checks missing or unreadable' || fail "gate: $scenario accepted missing cases"
+  python3 - "$EV/behavior-checks.json" "$HEAD" "$event" <<'PY'
+import json, sys
+from pathlib import Path
+path, head, event = sys.argv[1:]
+case = {
+    "input": "Retry the write after cancelling the first attempt.",
+    "expected": "One current attempt in the reader.",
+    "observed": "The reader sees one current attempt.",
+    "evidence": ["src/write.ts:15", "src/read.ts:23"],
+    "outcome": "match",
+}
+if event == "REQUEST_CHANGES":
+    case.update(outcome="finding", finding_title="Missing mutation results",
+                observed="The required mutation check gives no result for the retry.")
+checks = {
+    "transitions": {"cases": [case]},
+    "overlap": {"not_applicable": "The changed reader handles exactly one stored record."},
+    "related_paths": {"not_applicable": "The changed operation has one public entry point."},
+}
+Path(path).write_text(json.dumps({"head": head, "checks": checks}))
+PY
+  [[ "$(gate)" == 0 ]] || fail "gate: $event rejected complete checks ($(cat "$TMP/gate.out"))"
+  sed "s/$HEAD/old-head/g" "$EV/behavior-checks.json" >"$TMP/stale-checks.json"
+  mv "$TMP/stale-checks.json" "$EV/behavior-checks.json"
+  blocked_with 'behavior checks do not match the reviewed head' || fail "gate: $event accepted stale checks"
+  sed "s/old-head/$HEAD/g; s/src\/write.ts:15/src\/write.ts/g" "$EV/behavior-checks.json" >"$TMP/no-line-checks.json"
+  mv "$TMP/no-line-checks.json" "$EV/behavior-checks.json"
+  blocked_with 'behavior check lacks a complete pinned case' || fail "gate: $event accepted unpinned evidence"
+  if [[ "$event" == REQUEST_CHANGES ]]; then
+    sed 's/src\/write.ts"/src\/write.ts:15"/g; s/Missing mutation results/Missing second finding/g' \
+      "$EV/behavior-checks.json" >"$TMP/incomplete-ledger.json"
+    mv "$TMP/incomplete-ledger.json" "$EV/behavior-checks.json"
+    blocked_with 'behavior check finding missing from bound ledger' || fail "gate: accepted a dropped case finding"
+  fi
+done
+
+reset_evidence; write_payload APPROVE "$CLEAN"
+printf '{"head":"%s","no_behavior_change":""}\n' "$HEAD" >"$EV/behavior-checks.json"
+blocked_with 'no behavior change requires a reason' || fail "gate: accepted unexplained behavior exemption"
+cat >"$EV/behavior-checks.json" <<EOF
+{"head":"$HEAD","checks":{
+  "transitions":{"not_applicable":"The changed calculation stores no state."},
+  "overlap":{"not_applicable":"Inputs come from a single source."},
+  "related_paths":{"not_applicable":"There is one entry point."}
+}}
+EOF
+blocked_with 'record a behavior case' || fail "gate: accepted a behavior review with zero cases"
+write_payload APPROVE 'pass=none blockers=0 majors=0 reason=- open=- risk=low critic=skip'
+blocked_with 'review verdict requires a deep or light' || fail "gate: unreviewed diff passed approval"
+
+reset_evidence; write_payload APPROVE "$CLEAN"
+printf '{"head":"%s","risk":"high"}\n' "$HEAD" >"$EV/snapshot.json"
+blocked_with 'deep review risk does not match the pinned snapshot' \
+  || fail "gate: understated risk bypassed required behavior checks"
+
+for pass in deep light none; do
+  reset_evidence
+  unlink "$EV/behavior-checks.json"
+  reason=draft
+  [[ "$pass" == none ]] || reason=review_pending
+  write_payload DEFER "pass=$pass blockers=0 majors=0 reason=$reason open=- risk=low critic=skip"
+  python3 - "$EV/payload.json" "$EV/defer.md" <<'PY'
+import json, sys
+from pathlib import Path
+payload = json.loads(Path(sys.argv[1]).read_text())
+Path(sys.argv[2]).write_text(payload["body"].replace("## Approved:", "## ⏸️ Deferred:"))
+PY
+  result="$(status "$TMP/gate.out" python3 "$GATE" --dir "$EV" --defer-body "$EV/defer.md" \
+    --head "$HEAD" --me review-bot --ledger "$EV/bound.json")"
+  if [[ "$pass" != none ]]; then
+    [[ "$result" == 1 ]] || fail "gate: reviewed deferral accepted missing behavior checks"
+    grep -q 'behavior checks missing or unreadable' "$TMP/gate.out" \
+      || fail "gate: reviewed deferral accepted missing behavior checks"
+  else
+    [[ "$result" == 0 ]] || fail "gate: gate-only deferral requires no behavior checks"
+  fi
+done
 
 reset_evidence; write_payload APPROVE "pass=light blockers=0 majors=0 reason=- open=- risk=low critic=skip"
 cat >"$EV/reviews.json" <<'EOF'

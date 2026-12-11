@@ -14,6 +14,10 @@ CI evidence too. Use the same checked SHA in `commit_id`, STATE and the marker.
 Never approve while body or inline comments raise a Critical/High.
 Pending CI returns to **wait_ci** without POST, even with findings or `--force`.
 A retained analysis is never approval authorization; preflight and gate.py still run.
+For every deep or light pass, keep `behavior-checks.json` alongside the
+bound ledger. The review payload gate verifies the recorded head, cases,
+and linkage to material findings. Complete missing review work before
+reporting a verdict or a `review_pending` deferral.
 
 ### Review (APPROVE / REQUEST_CHANGES)
 
@@ -188,7 +192,9 @@ A caller can send `limit=100000` and the handler loads every row. Clamp it at th
 
 ```bash
 BODY=$(mktemp /tmp/bulma-defer-XXXX.md)
-gh api "repos/$REPO/issues/$PR/comments" -F body=@"$BODY"
+python3 scripts/gate.py --dir "$REVIEW_DIR" --defer-body "$BODY" --me "$ME" \
+  --head "$HEAD_SHA" --ledger "$REVIEW_DIR/bound.json" \
+  && gh api "repos/$REPO/issues/$PR/comments" -F body=@"$BODY"
 ```
 
 Same template. A DEFER does not dismiss my standing approval
