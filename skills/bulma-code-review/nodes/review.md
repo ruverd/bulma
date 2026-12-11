@@ -243,13 +243,19 @@ diff is a **nit**. A lockfile hunk that cannot be explained by the
 
 ### Phase 9d — Behavior checks across files
 
-For a high-risk deep pass, do this once on the full pinned patch, after
-merging any batches and before Phase 10. List the changed runtime contracts
-and their supported variants before evaluating any of the cases below.
-Scenarios that traverse the same files can still fail independently. Use the
-full patch, the reads already made for each batch, and the existing caller-query
-budget. Use narrow pinned excerpts for missing links. Keep looking after the
-first failing case.
+Run once before Phase 10, after merging any batches. Use the pinned full
+patch for a deep pass or the pinned delta and its affected callers for a
+light pass. Check every change to observable behavior, including changes to
+configuration, workflows, and executable instructions. Use the existing
+read and caller-query budgets and fetch narrow pinned excerpts for missing
+links.
+
+For low risk, trace the smallest concrete case that would distinguish each
+changed behavior from a regression. Include changed defaults, error paths,
+or sibling entry points when they determine the outcome. For high risk, list
+the affected contracts and independently compare the reachable variants
+and combinations below. Keep looking after the first failing case. Use
+the independent critic only when the risk classifier requires it.
 
 1. **State transitions (`transitions`).** Start with the state or input the
    changed reader now trusts. Find who sets it and who clears or replaces it,
@@ -288,6 +294,11 @@ applicable category has a `cases` array. An inapplicable category has
 `not_applicable` with a reason grounded in the pinned patch. Give the expected
 and observed result, even if they match. For `unverified`, describe the missing
 evidence in `observed` and follow the existing uncertainty and coverage rules.
+Record at least one concrete case when behavior changes. A prose-only edit,
+a verified behavior-preserving refactor, or an empty delta can use
+`{"head": "<reviewed SHA>", "no_behavior_change": "<reason grounded in the pinned patch>"}`
+instead. Confirm that changed prose does not drive runtime or agent behavior
+before using that form.
 
 ```json
 {

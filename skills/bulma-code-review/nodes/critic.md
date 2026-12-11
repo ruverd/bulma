@@ -18,7 +18,7 @@ Pass, and nothing else:
 - PR url + head SHA
 - `$BULMA_ROOT/.bulma-code-review/AC.md`
 - bound findings JSON (blockers, majors and mediums only; nits stay on the parent),
-  plus the private behavior checks for a deep pass, to read after the independent check below
+  plus the private behavior checks, to read after the independent check below
 - `$BULMA_ROOT/.bulma-code-review/PATCH.diff`
 - whitelist: at most 4 high-risk paths from `FILES.txt`, plus 20–40 line
   excerpts of cited hunks

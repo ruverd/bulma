@@ -49,6 +49,7 @@ MATERIAL_SEVERITIES = ("blocker", "major", "medium")
 FINDING_TITLE = re.compile(r"^\d+\. [^\n]*?\*\*(.+?)\*\*", re.M)
 BEHAVIOR_CHECKS = ("transitions", "overlap", "related_paths")
 SOURCE_LINE = re.compile(r".+:[1-9]\d*")
+CODE_PASSES = ("deep", "light")
 
 
 class Missing(Exception):
@@ -391,14 +392,19 @@ def behavior_check_reasons(path: Path, head: str, ledger: Any) -> list[str]:
     try:
         report = load(path)
     except Missing:
-        return ["behavior checks missing or unreadable for high-risk deep review"]
+        return ["behavior checks missing or unreadable for code review"]
     if not isinstance(report, dict) or report.get("head") != head:
         return ["behavior checks do not match the reviewed head"]
+    if "no_behavior_change" in report:
+        if "checks" in report or not nonempty_text(report["no_behavior_change"]):
+            return ["no behavior change requires a reason without a case list"]
+        return []
     checks = report.get("checks")
     if not isinstance(checks, dict):
         return ["behavior checks must contain the three required categories"]
     titles = {finding["title"] for _, finding in material_findings(ledger)} if isinstance(ledger, dict) else set()
     reasons = []
+    has_case = False
     for name in BEHAVIOR_CHECKS:
         check = checks.get(name)
         if isinstance(check, dict) and set(check) == {"not_applicable"} and nonempty_text(check["not_applicable"]):
@@ -416,9 +422,12 @@ def behavior_check_reasons(path: Path, head: str, ledger: Any) -> list[str]:
                 or case.get("outcome") not in ("match", "finding", "unverified")):
                 reasons.append(f"behavior check lacks a complete pinned case: {name}[{index}]")
                 continue
+            has_case = True
             title = case.get("finding_title")
             if case["outcome"] == "finding" and (not nonempty_text(title) or title not in titles):
                 reasons.append(f"behavior check finding missing from bound ledger: {name}[{index}]")
+    if not reasons and not has_case:
+        reasons.append("record a behavior case or explain why the reviewed patch has no behavior change")
     return reasons
 
 
@@ -510,20 +519,23 @@ def main() -> int:
             }
             reasons += approval(args, body, data, review_context(root, args.head, args.me, sources), ledger)
         mark = marker(body)
-        if args.defer_body and mark.get("reason") == "review_pending" and mark.get("pass") not in ("deep", "light"):
+        review_pass = mark.get("pass")
+        if event in ("APPROVE", "REQUEST_CHANGES") and review_pass not in CODE_PASSES:
+            reasons.append("review verdict requires a deep or light code review")
+        if args.defer_body and mark.get("reason") == "review_pending" and review_pass not in CODE_PASSES:
             reasons.append("review_pending requires a completed code review")
-        if mark.get("pass") == "deep":
-            if mark.get("risk") not in ("low", "high"):
-                reasons.append("deep review must declare the classified risk")
+        if review_pass == "deep":
             snapshot_path = root / "snapshot.json"
             snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
             snapshot_risk = snapshot.get("risk") if snapshot.get("head") == args.head else None
             if snapshot_risk and mark.get("risk") != snapshot_risk:
                 reasons.append("deep review risk does not match the pinned snapshot")
-            if snapshot_risk == "high" or mark.get("risk") == "high":
-                if args.defer_body:
-                    ledger = load(ledger_path) if args.ledger else None
-                reasons += behavior_check_reasons(ledger_path.with_name("behavior-checks.json"), args.head, ledger)
+        if review_pass in CODE_PASSES:
+            if mark.get("risk") not in ("low", "high"):
+                reasons.append("code review must declare the classified risk")
+            if args.defer_body and args.ledger:
+                ledger = load(ledger_path)
+            reasons += behavior_check_reasons(ledger_path.with_name("behavior-checks.json"), args.head, ledger)
     except (Missing, OSError, KeyError, TypeError, AttributeError) as exc:
         reasons = [f"gate could not read evidence: {exc}"]
     pending, tooling, hard = [], [], []

@@ -15,7 +15,7 @@ THREADS = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:Strin
  nodes { id isResolved isOutdated comments(first:1) {
  nodes { databaseId url author { login } body } } }
  } } } }'''
-ARTIFACTS = ('AC.md', 'bound.json', 'coverage.json', 'analysis.json')
+ARTIFACTS = ('AC.md', 'bound.json', 'coverage.json', 'analysis.json', 'behavior-checks.json')
 FAILED_RUN = {'failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required', 'stale'}
 RUN_FIELDS = ('databaseId', 'name', 'status', 'conclusion', 'workflowName',
               'headSha', 'attempt', 'url')
@@ -219,12 +219,6 @@ def key(directory, context):
     return {'snapshot': snapshot, 'context': sha(context.read_bytes()), 'policy': policy_hash()}
 
 
-def artifact_names(analysis, snapshot):
-    if analysis.get('pass') == 'deep' and 'high' in (analysis.get('risk'), snapshot.get('risk')):
-        return (*ARTIFACTS, 'behavior-checks.json')
-    return ARTIFACTS
-
-
 def seal(directory, context):
     analysis = json.loads((directory / 'analysis.json').read_text())
     if analysis.get('pass') not in ('deep', 'light') or analysis.get('critic') not in ('ran', 'skip'):
@@ -232,10 +226,8 @@ def seal(directory, context):
     coverage = json.loads((directory / 'coverage.json').read_text())
     if not isinstance(coverage, list):
         raise ValueError('coverage must contain per-file evidence')
-    review_key = key(directory, context)
-    names = artifact_names(analysis, review_key['snapshot'])
-    hashes = {name: sha((directory / name).read_bytes()) for name in names}
-    result = {'key': review_key, 'artifacts': hashes}
+    hashes = {name: sha((directory / name).read_bytes()) for name in ARTIFACTS}
+    result = {'key': key(directory, context), 'artifacts': hashes}
     (directory / 'analysis-cache.json').write_text(json.dumps(result))
     return {'retained': True}
 
@@ -243,10 +235,8 @@ def seal(directory, context):
 def valid(directory, context):
     try:
         cache = json.loads((directory / 'analysis-cache.json').read_text())
-        analysis = json.loads((directory / 'analysis.json').read_text())
-        review_key = key(directory, context)
-        return (cache['key'] == review_key
-                and set(cache['artifacts']) == set(artifact_names(analysis, review_key['snapshot']))
+        return (cache['key'] == key(directory, context)
+                and set(cache['artifacts']) == set(ARTIFACTS)
                 and all(sha((directory / n).read_bytes()) == h for n, h in cache['artifacts'].items()))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False

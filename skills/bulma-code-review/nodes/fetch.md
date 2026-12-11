@@ -53,9 +53,10 @@ python3 scripts/classify-risk.py --files-from FILES.txt --patch PATCH.diff \
 
 `$CHANGED_FILES`, `$ADDITIONS`, `$DELETIONS` come from the §2 `gh pr view`
 payload. `scripts/` sits next to this skill's `SKILL.md`. Print `high` or
-`low`. Write that value to STATE `risk`. High enables the [critic](critic.md)
-and requires [behavior checks](review.md#phase-9d--behavior-checks-across-files)
-on a deep pass. The pinned snapshot records the whole-diff risk.
+`low`. Write that value to STATE `risk`. Risk controls the depth of
+[behavior checks](review.md#phase-9d--behavior-checks-across-files) and high
+risk enables the [critic](critic.md). The pinned snapshot records the
+whole-diff risk.
 
 Do not guess risk. Do not skip the script.
 

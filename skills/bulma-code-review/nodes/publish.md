@@ -14,11 +14,10 @@ CI evidence too. Use the same checked SHA in `commit_id`, STATE and the marker.
 Never approve while body or inline comments raise a Critical/High.
 Pending CI returns to **wait_ci** without POST, even with findings or `--force`.
 A retained analysis is never approval authorization; preflight and gate.py still run.
-For a high-risk deep pass, keep `behavior-checks.json` alongside the bound
-ledger. Before reporting a clean diff (including a `review_pending` deferral),
-complete the behavior checks. The review payload gate verifies the recorded
-head, cases, and linkage to material findings. An absent or mismatched record
-needs the missing review work before reporting a verdict.
+For every deep or light pass, keep `behavior-checks.json` alongside the
+bound ledger. The review payload gate verifies the recorded head, cases,
+and linkage to material findings. Complete missing review work before
+reporting a verdict or a `review_pending` deferral.
 
 ### Review (APPROVE / REQUEST_CHANGES)
 

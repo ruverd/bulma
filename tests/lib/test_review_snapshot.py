@@ -28,6 +28,10 @@ class SnapshotTest(unittest.TestCase):
         for name in m.ARTIFACTS:
             (self.root / name).write_text('[]')
         (self.root / 'analysis.json').write_text('{"pass": "deep", "critic": "ran"}')
+        self.behavior = self.root / 'behavior-checks.json'
+        self.behavior.write_text(json.dumps({
+            'head': self.snapshot['head'], 'no_behavior_change': 'Only contributor guide wording changed.'
+        }))
 
     def test_cache_invalidation(self):
         m.seal(self.root, self.context)
@@ -51,17 +55,22 @@ class SnapshotTest(unittest.TestCase):
         (self.root / 'bound.json').write_text('{"lost": "findings"}')
         self.assertFalse(m.valid(self.root, self.context))
 
-    def test_high_risk_deep_retention_requires_behavior_checks(self):
-        (self.root / 'analysis.json').write_text('{"pass":"deep","critic":"ran"}')
-        (self.root / 'snapshot.json').write_text(json.dumps(dict(self.snapshot, risk='high')))
-        with self.assertRaises(FileNotFoundError):
-            m.seal(self.root, self.context)
-        checks = self.root / 'behavior-checks.json'
-        checks.write_text(json.dumps({'head': self.snapshot['head'], 'checks': {}}))
-        m.seal(self.root, self.context)
-        self.assertTrue(m.valid(self.root, self.context))
-        checks.unlink()
-        self.assertFalse(m.valid(self.root, self.context))
+    def test_low_risk_retention_requires_behavior_checks(self):
+        receipt = self.behavior.read_text()
+        (self.root / 'snapshot.json').write_text(json.dumps(dict(self.snapshot, risk='low')))
+        for review_pass in ('deep', 'light'):
+            with self.subTest(review_pass=review_pass):
+                (self.root / 'analysis.json').write_text(json.dumps({
+                    'pass': review_pass, 'risk': 'low', 'critic': 'skip'
+                }))
+                self.behavior.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    m.seal(self.root, self.context)
+                self.behavior.write_text(receipt)
+                m.seal(self.root, self.context)
+                self.assertTrue(m.valid(self.root, self.context))
+                self.behavior.write_text('{}')
+                self.assertFalse(m.valid(self.root, self.context))
 
     def response(self, *args):
         text = ' '.join(str(arg) for arg in args)

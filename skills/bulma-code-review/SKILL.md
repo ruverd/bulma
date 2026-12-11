@@ -71,11 +71,9 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
 12. **High-risk critic.** When `scripts/classify-risk.py` prints `high`, spawn
     the critic before verdict. The critic walks contracts, integration/state,
     and security/data-loss on one spawn, adding verified material findings at
-    their actual severity. For deep passes, complete the behavior checks in
-    [nodes/review.md](nodes/review.md#phase-9d--behavior-checks-across-files)
-    before binding findings, including after batch merge. When
-    the script prints `low`, skip the spawn. High risk with no completed
-    critic posts nothing that run (retry once first), marker `critic=failed`.
+    their actual severity. When the script prints `low`, skip the spawn.
+    High risk with no completed critic posts nothing that run (retry once
+    first), marker `critic=failed`.
 13. **Approve the reviewed head only.** Pin the full reviewed SHA, re-review
     any new commits, and verify CI execution on that SHA. Skipped or missing
     build/test jobs are not green, unless `ci-scope.py` proves the base is out
@@ -119,6 +117,11 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
     repo's own files, including `REVIEW.md`. Domain facts come from the
     `## Gotchas` section of project memory ([bulma-memory](../bulma-memory/SKILL.md)).
     This skill carries no product, company or vendor knowledge.
+22. **Check behavior before binding.** Apply the
+    [behavior checks](nodes/review.md#phase-9d--behavior-checks-across-files)
+    to every changed behavior in a deep or light pass. Risk controls depth
+    and critic use. Record a pinned reason if the reviewed patch leaves
+    behavior unchanged.
 
 ## Caps
 
