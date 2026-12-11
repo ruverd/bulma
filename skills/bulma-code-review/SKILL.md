@@ -103,10 +103,11 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
     Dismiss only when this pass posts REQUEST_CHANGES for a blocker or major
     and that approval's commit is not the live head
     ([PREFLIGHT.md](references/PREFLIGHT.md) §Retire my stale approval).
-19. **A flip needs a full look.** APPROVE after my own REQUEST_CHANGES, or
-    after an older DEFER or COMMENT of mine for `coverage`, `uncertainty` or `critic_failed`, needs a
-    **deep** pass on the full PR diff. A delta-only light pass or an empty
-    commit cannot clear it.
+19. **A flip needs verified coverage.** After my own REQUEST_CHANGES or an
+    older coverage, uncertainty or critic failure, approve only after a deep
+    review or a [verified delta](nodes/pass_decision.md#complete-coverage-requested-by-the-host)
+    that covers every changed hunk and revalidates all open findings. Approval
+    requires all material findings closed.
 20. **Converge, do not loop.** One finding per defect class, with its other
     `instances`. A published finding is carried, never re-posted as new. A
     rebase that keeps the same change re-verifies the ledger only. Compare the
@@ -141,8 +142,8 @@ Very large PR (more than 50 changed files, more than 5000 changed lines, or a
 diff the GitHub API refuses with HTTP 406): a deep pass runs in batches of at
 most 15 files, each with the deep caps, and merges them into **one** review
 artifact ([nodes/batches.md](nodes/batches.md)). Only `scripts/batch-plan.py`
-decides this by default. Hosts that require whole-diff coverage use its explicit
-`--full-coverage` mode.
+decides this by default. Hosts can require [complete coverage](nodes/batches.md)
+of the whole PR or a verified delta.
 
 ---
 

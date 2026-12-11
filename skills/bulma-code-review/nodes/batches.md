@@ -1,8 +1,8 @@
-# 4b. Batched deep pass
+# 4b. Batched review
 
 Batches give very large PRs a full review within the per-batch reading budget.
-A host that explicitly requires whole-diff coverage can request the same
-workflow for any PR size.
+A host that requires complete coverage can use batches for any size of full
+PR diff or verified delta.
 
 ## When
 
@@ -29,8 +29,9 @@ The script marks a PR very large when one of these holds:
 - GitHub refused the full diff (HTTP 406), so `snapshot.json` has
   `diff_source=local`
 
-Light passes never batch. A delta that is itself very large has already forced
-the full diff and a deep pass.
+Default light passes never batch. Verified light passes always batch the
+selected delta. Use the plan's `FILES.txt` and `PATCH.diff` for review. Keep
+`PR_PATCH.diff` and `PR_FILES.txt` for preflight, PR context and finding placement.
 
 ## Plan
 
@@ -39,7 +40,7 @@ Hotspot files go first (auth, permissions, billing, migrations, public API,
 secrets), and files from the same directory stay together. Lockfiles,
 snapshots and binary assets go in one final `mechanical` batch that gets a
 patch skim only. Each `batches/<NN>/` holds `FILES.txt` and the `PATCH.diff`
-cut from the full PR patch. `missing_patch` lists files with no text diff
+cut from the selected patch. `missing_patch` lists files with no text diff
 (binaries, pure renames); cover them from the file list.
 
 ## Run the batches
@@ -58,6 +59,9 @@ Spawn one fresh worker per batch ([bulma-host](../../bulma-host/SKILL.md)
 Each batch has the deep caps of [SKILL.md](../SKILL.md) §Caps on its own: 15
 full-file Reads, 8 caller queries. A Read outside the batch is allowed only to
 follow a caller or contract of a file in the batch, within those caps.
+In complete coverage mode, inspect all hunks, including generated-file hunks,
+and continue across additional reads if the budget interrupts a caller or
+contract trace. Consolidate the affected behavior before verdict.
 
 Each worker writes, in its batch dir:
 
@@ -103,6 +107,7 @@ nit cap applies to the whole PR.
 
 One review artifact for the whole PR, same template
 ([publish.md](publish.md)). Never one review per batch. The `Pass` row reads
-`deep, batched (N batches)`. The `Coverage` row counts files across all
-batches. The Coverage details table adds a `Batch` column. The marker keeps
-`pass=deep` and adds `batches=N`.
+`deep, batched (N batches)` or `light, verified delta from <sha7>`. The
+`Coverage` row names the diff scope and counts files and hunks across all
+batches. The Coverage details table adds a `Batch` column. Include
+`batches=N` in the marker.

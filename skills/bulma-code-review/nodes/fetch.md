@@ -28,7 +28,9 @@ report. Use paginated
 `gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate`, including
 `previous_filename` for renames. Incomplete file evidence blocks approval.
 
-**Light** — incremental diff only, between exact commits:
+In the [complete-coverage workflow](pass_decision.md#complete-coverage-requested-by-the-host),
+the planner writes both pass files and selects full or delta coverage.
+Default **light** starts from the incremental diff between exact commits:
 
 ```bash
 git diff "$OLD_SHA..$HEAD_SHA"
@@ -59,6 +61,8 @@ risk enables the [critic](critic.md). The pinned snapshot records the
 whole-diff risk.
 
 Do not guess risk. Do not skip the script.
+In complete coverage mode, use the planner's risk. It checks the selected
+patch and preserves high risk on the full PR.
 
 ## 4.2 Carry-forward — after Phase 1
 
@@ -81,6 +85,15 @@ An author reply, a comment, or a pushed commit is **not** evidence that a carrie
 finding was fixed. Only the code at the head SHA is, except acceptance findings,
 which require the specified results or an explicit accepted waiver. A run that cannot re-verify
 an entry (file unreadable, cap exhausted) treats it as unresolved and keeps it.
+
+With complete coverage, record the revalidation in `carry-forward.json`
+when the prior artifact has open keys. Set `head` to the pinned SHA and
+`review` to the prior artifact URL from the planner. Under `findings`,
+include one entry keyed by each prior open key with `status` (`carried` or
+`closed`) and `evidence` naming exact-head code or accepted evidence and
+the observed behavior. Keep each carried key in the publication marker,
+with the original severity even if its anchor moved. Use private evidence
+to explain each closure.
 
 A reply that disputes the finding is different from a reply that claims a fix.
 When the author says why it is not a bug ("the caller already filters nulls",

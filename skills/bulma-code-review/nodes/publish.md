@@ -35,6 +35,15 @@ python3 scripts/gate.py --dir "$REVIEW_DIR" --payload "$PAYLOAD" --me "$ME" \
   && gh api "repos/$REPO/pulls/$PR/reviews" -X POST --input "$PAYLOAD"
 ```
 
+In the complete-coverage workflow, add `--checkout "$CHECKOUT"` to the gate
+and pass the same `--prior-dir` used for legacy adoption, if applicable.
+Copy the planner's `review_scope`, `diff_base` and `from` marker fields
+verbatim, along with the selected pass and risk. The gate recomputes
+the scope from the live snapshot and review history, checks every planned
+hunk and validates carry-forward evidence. A clean same-head promotion
+keeps the scoped deferral's marker fields and uses the current preflight
+and retained behavior checks.
+
 There are three verdicts: APPROVE, REQUEST_CHANGES (reviews) and DEFER (an
 issue comment, below). The gate rejects a `COMMENT` event. Another bot's
 approval on the head does not change an APPROVE.
@@ -189,6 +198,9 @@ A caller can send `limit=100000` and the handler loads every row. Clamp it at th
 ```
 
 ### DEFER — issue comment, never a review
+
+Use the same scope arguments with `gate.py --defer-body` after a completed
+scoped review. A pre-diff deferral uses `pass=none` without scope marker fields.
 
 ```bash
 BODY=$(mktemp /tmp/bulma-defer-XXXX.md)
