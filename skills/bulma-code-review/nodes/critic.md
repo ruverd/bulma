@@ -38,8 +38,10 @@ contracts from the patch and excerpts. Follow inputs, writes, and observable
 output. For changes to stored state, compare the exact records affected by
 each sibling transition. For changes to selection or totals, compare what
 happens when the same record reaches several applicable branches. State the
-input and compute the result. Search for missed defects even if the ledger
-is empty.
+input and compute the result. When the state contains two valid values from
+different lifecycle events, compare the output against the pinned base and
+the feature's stated change. Search for missed defects even if the ledger is
+empty.
 
 Walk **three lenses in this order**. Do not vote. A finding that only one
 lens can prove still stands. `lenses` on a finding is metadata, never a
