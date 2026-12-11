@@ -38,7 +38,8 @@ Copy [templates/STATE.md](templates/STATE.md). Fields that matter here:
 
 In `review_dir`, keep `AC.md`, `bound.json`, `coverage.json` (per-file checks,
 caller/contract paths and uncovered areas), and `analysis.json` (`pass`, `risk`,
-`critic`, findings and remaining uncertainties). Keep full findings; do not store
+`critic`, findings and remaining uncertainties). Also retain
+`behavior-checks.json` for a high-risk deep pass. Keep full findings; do not store
 only a clean/dirty boolean. Generate current `CONTEXT.json` as described in
 [nodes/pass_decision.md](nodes/pass_decision.md).
 

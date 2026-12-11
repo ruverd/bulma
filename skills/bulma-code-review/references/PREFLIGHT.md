@@ -368,6 +368,8 @@ after my own change request. A sensitive-path list does not block. A status or
 check title that starts with `FAIL` does not block and is not a sign-off
 request. A dismissed change request does not block. It rejects any `COMMENT`
 event: a COMMENT review is not a verdict.
+For a high-risk deep pass, the gate checks the private behavior cases and
+their linked findings before a review or a deferred artifact can be posted.
 Commands are in [nodes/publish.md](../nodes/publish.md).
 
 ## Retrospective sanity check

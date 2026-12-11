@@ -51,6 +51,18 @@ class SnapshotTest(unittest.TestCase):
         (self.root / 'bound.json').write_text('{"lost": "findings"}')
         self.assertFalse(m.valid(self.root, self.context))
 
+    def test_high_risk_deep_retention_requires_behavior_checks(self):
+        (self.root / 'analysis.json').write_text('{"pass":"deep","critic":"ran"}')
+        (self.root / 'snapshot.json').write_text(json.dumps(dict(self.snapshot, risk='high')))
+        with self.assertRaises(FileNotFoundError):
+            m.seal(self.root, self.context)
+        checks = self.root / 'behavior-checks.json'
+        checks.write_text(json.dumps({'head': self.snapshot['head'], 'checks': {}}))
+        m.seal(self.root, self.context)
+        self.assertTrue(m.valid(self.root, self.context))
+        checks.unlink()
+        self.assertFalse(m.valid(self.root, self.context))
+
     def response(self, *args):
         text = ' '.join(str(arg) for arg in args)
         if args[:2] == ('run', 'list'):
@@ -85,7 +97,7 @@ class SnapshotTest(unittest.TestCase):
 
         with patch.object(m, 'pr', return_value=self.pr), patch.object(m, 'gh', side_effect=record):
             result = m.collect('o/r', 1, self.root)
-        self.assertEqual(result, dict(self.snapshot, diff_source='api'))
+        self.assertEqual(result, dict(self.snapshot, diff_source='api', risk='low'))
         self.assertEqual((self.root / 'PR_FILES.txt').read_text(), 'new\nold\n')
         actions = json.loads((self.root / 'actions.json').read_text())
         self.assertIsNone(actions['error'])

@@ -5,6 +5,7 @@ import concurrent.futures
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import subprocess
 
 THREADS = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
@@ -181,14 +182,18 @@ def collect(repo, number, directory, checkout=None):
     if revision(before) != revision(after):
         raise ValueError('PR changed during snapshot; retry collection')
     file_pages = json.loads(values['files.json'])
-    if sum(len(page) for page in file_pages) != after.get('changed_files', sum(len(page) for page in file_pages)):
+    files = [item for page in file_pages for item in page]
+    if len(files) != after.get('changed_files', len(files)):
         raise ValueError('incomplete full PR file list')
     paths = set()
-    for page in file_pages:
-        for item in page:
-            paths.add(item['filename'])
-            if item.get('previous_filename'):
-                paths.add(item['previous_filename'])
+    for item in files:
+        paths.add(item['filename'])
+        if item.get('previous_filename'):
+            paths.add(item['previous_filename'])
+    classify = runpy.run_path(str(Path(__file__).with_name('classify-risk.py')))['classify']
+    risk = classify(sorted(paths), values['PR_PATCH.diff'].decode('utf-8', errors='replace'),
+                    changed_files=len(files),
+                    churn=sum((item.get('additions') or 0) + (item.get('deletions') or 0) for item in files))
     # Commit a complete batch only. The marker is written last.
     for name, content in values.items():
         (directory / name).write_bytes(content)
@@ -196,7 +201,7 @@ def collect(repo, number, directory, checkout=None):
     (directory / 'rollup.json').write_text(json.dumps(rollup))
     (directory / 'PR_FILES.txt').write_text('\n'.join(sorted(paths)) + '\n')
     (directory / 'pr.json').write_text(json.dumps(after))
-    snapshot = {'repo': repo, 'pr': number, **revision(after), 'diff_source': diff_source}
+    snapshot = {'repo': repo, 'pr': number, **revision(after), 'diff_source': diff_source, 'risk': risk}
     marker.write_text(json.dumps(snapshot))
     return snapshot
 
@@ -214,6 +219,12 @@ def key(directory, context):
     return {'snapshot': snapshot, 'context': sha(context.read_bytes()), 'policy': policy_hash()}
 
 
+def artifact_names(analysis, snapshot):
+    if analysis.get('pass') == 'deep' and 'high' in (analysis.get('risk'), snapshot.get('risk')):
+        return (*ARTIFACTS, 'behavior-checks.json')
+    return ARTIFACTS
+
+
 def seal(directory, context):
     analysis = json.loads((directory / 'analysis.json').read_text())
     if analysis.get('pass') not in ('deep', 'light') or analysis.get('critic') not in ('ran', 'skip'):
@@ -221,8 +232,10 @@ def seal(directory, context):
     coverage = json.loads((directory / 'coverage.json').read_text())
     if not isinstance(coverage, list):
         raise ValueError('coverage must contain per-file evidence')
-    hashes = {name: sha((directory / name).read_bytes()) for name in ARTIFACTS}
-    result = {'key': key(directory, context), 'artifacts': hashes}
+    review_key = key(directory, context)
+    names = artifact_names(analysis, review_key['snapshot'])
+    hashes = {name: sha((directory / name).read_bytes()) for name in names}
+    result = {'key': review_key, 'artifacts': hashes}
     (directory / 'analysis-cache.json').write_text(json.dumps(result))
     return {'retained': True}
 
@@ -230,10 +243,12 @@ def seal(directory, context):
 def valid(directory, context):
     try:
         cache = json.loads((directory / 'analysis-cache.json').read_text())
-        return (cache['key'] == key(directory, context)
-                and set(cache['artifacts']) == set(ARTIFACTS)
+        analysis = json.loads((directory / 'analysis.json').read_text())
+        review_key = key(directory, context)
+        return (cache['key'] == review_key
+                and set(cache['artifacts']) == set(artifact_names(analysis, review_key['snapshot']))
                 and all(sha((directory / n).read_bytes()) == h for n, h in cache['artifacts'].items()))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
 

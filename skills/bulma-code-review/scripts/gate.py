@@ -47,6 +47,8 @@ PENDING_PREFIXES = ("open change request from ", "blocking review concern: ")
 DEEP_REASONS = {"coverage", "uncertainty", "critic_failed"}
 MATERIAL_SEVERITIES = ("blocker", "major", "medium")
 FINDING_TITLE = re.compile(r"^\d+\. [^\n]*?\*\*(.+?)\*\*", re.M)
+BEHAVIOR_CHECKS = ("transitions", "overlap", "related_paths")
+SOURCE_LINE = re.compile(r".+:[1-9]\d*")
 
 
 class Missing(Exception):
@@ -381,7 +383,48 @@ def change_request(body: str, ledger: dict[str, Any]) -> list[str]:
     return reasons
 
 
-def approval(args: argparse.Namespace, body: str, data: dict[str, Any], context: dict[str, Any]) -> list[str]:
+def nonempty_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def behavior_check_reasons(path: Path, head: str, ledger: Any) -> list[str]:
+    try:
+        report = load(path)
+    except Missing:
+        return ["behavior checks missing or unreadable for high-risk deep review"]
+    if not isinstance(report, dict) or report.get("head") != head:
+        return ["behavior checks do not match the reviewed head"]
+    checks = report.get("checks")
+    if not isinstance(checks, dict):
+        return ["behavior checks must contain the three required categories"]
+    titles = {finding["title"] for _, finding in material_findings(ledger)} if isinstance(ledger, dict) else set()
+    reasons = []
+    for name in BEHAVIOR_CHECKS:
+        check = checks.get(name)
+        if isinstance(check, dict) and set(check) == {"not_applicable"} and nonempty_text(check["not_applicable"]):
+            continue
+        cases = check.get("cases") if isinstance(check, dict) else None
+        if not isinstance(cases, list) or not cases or "not_applicable" in check:
+            reasons.append(f"behavior checks missing cases or inapplicability reason: {name}")
+            continue
+        for index, case in enumerate(cases, 1):
+            evidence = case.get("evidence") if isinstance(case, dict) else None
+            if (not isinstance(case, dict)
+                or not all(nonempty_text(case.get(field)) for field in ("input", "expected", "observed"))
+                or not isinstance(evidence, list) or not evidence
+                or not all(nonempty_text(line) and SOURCE_LINE.fullmatch(line) for line in evidence)
+                or case.get("outcome") not in ("match", "finding", "unverified")):
+                reasons.append(f"behavior check lacks a complete pinned case: {name}[{index}]")
+                continue
+            title = case.get("finding_title")
+            if case["outcome"] == "finding" and (not nonempty_text(title) or title not in titles):
+                reasons.append(f"behavior check finding missing from bound ledger: {name}[{index}]")
+    return reasons
+
+
+def approval(
+    args: argparse.Namespace, body: str, data: dict[str, Any], context: dict[str, Any], ledger: Any,
+) -> list[str]:
     rows = {name.strip(): value for name, value in ROW.findall(body)}
     mark = marker(body)
     reasons = list(context["reasons"])
@@ -397,7 +440,6 @@ def approval(args: argparse.Namespace, body: str, data: dict[str, Any], context:
         reasons.append(f"risk=high but critic={mark.get('critic', 'missing')}")
     if needs_deep(data["reviews"], data["comments"], args.me) and mark.get("pass") != "deep":
         reasons.append("approval after my own change request or coverage/uncertainty defer needs pass=deep")
-    ledger = load(Path(args.ledger)) if args.ledger else None
     if not isinstance(ledger, dict):
         reasons.append("bound findings ledger missing (--ledger)")
     else:
@@ -411,6 +453,7 @@ def main() -> int:
     parser.add_argument("--dir", required=True, help="preflight cache ($BULMA_ROOT/.bulma-code-review)")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--payload", help="review payload JSON about to be POSTed")
+    mode.add_argument("--defer-body", help="Deferred issue-comment body about to be POSTed")
     mode.add_argument("--context-only", action="store_true", help="print the preflight review context as JSON")
     parser.add_argument("--me", required=True)
     parser.add_argument("--head", required=True, help="live headRefOid")
@@ -429,22 +472,32 @@ def main() -> int:
         print(json.dumps(context))
         return 5 if context["status"] == "unknown" else 4 if context["status"] == "blocked" else 0
     try:
-        payload = load(Path(args.payload))
-        event, body = payload.get("event", ""), payload.get("body", "")
+        if args.defer_body:
+            event = "DEFER"
+            body = Path(args.defer_body).read_text(encoding="utf-8")
+            payload = {}
+        else:
+            payload = load(Path(args.payload))
+            event, body = payload.get("event", ""), payload.get("body", "")
         reasons = template(body, args.head)
-        if payload.get("commit_id") != args.head:
+        if args.defer_body and not body.startswith("## ⏸️ Deferred:"):
+            reasons.append("defer-body must use the Deferred header")
+        if not args.defer_body and payload.get("commit_id") != args.head:
             reasons.append("payload commit_id is not the live head")
-        if event not in ("APPROVE", "REQUEST_CHANGES"):
+        if not args.defer_body and event not in ("APPROVE", "REQUEST_CHANGES"):
             reasons.append(f"event {event or 'missing'} is not a verdict: APPROVE, REQUEST_CHANGES, or DEFER as an issue comment")
+        ledger_path = Path(args.ledger) if args.ledger else root / "bound.json"
+        ledger = None
         if event == "REQUEST_CHANGES":
             try:
-                ledger = load(Path(args.ledger)) if args.ledger else None
+                ledger = load(ledger_path) if args.ledger else None
                 if not isinstance(ledger, dict):
                     raise ValueError("expected bound findings")
                 reasons += change_request(body, ledger)
             except (Missing, KeyError, TypeError, AttributeError, ValueError):
                 reasons.append("bound findings ledger missing or invalid for REQUEST_CHANGES")
         if event == "APPROVE":
+            ledger = load(ledger_path) if args.ledger else None
             sources = review_sources(root)
             data = {
                 "reviews": flat(sources["reviews"]),
@@ -455,8 +508,23 @@ def main() -> int:
                 "rollup": load(root / "rollup.json"),
                 "ci_scope": load(root / "ci-scope.json") if (root / "ci-scope.json").exists() else {},
             }
-            reasons += approval(args, body, data, review_context(root, args.head, args.me, sources))
-    except (Missing, KeyError, TypeError, AttributeError) as exc:
+            reasons += approval(args, body, data, review_context(root, args.head, args.me, sources), ledger)
+        mark = marker(body)
+        if args.defer_body and mark.get("reason") == "review_pending" and mark.get("pass") not in ("deep", "light"):
+            reasons.append("review_pending requires a completed code review")
+        if mark.get("pass") == "deep":
+            if mark.get("risk") not in ("low", "high"):
+                reasons.append("deep review must declare the classified risk")
+            snapshot_path = root / "snapshot.json"
+            snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
+            snapshot_risk = snapshot.get("risk") if snapshot.get("head") == args.head else None
+            if snapshot_risk and mark.get("risk") != snapshot_risk:
+                reasons.append("deep review risk does not match the pinned snapshot")
+            if snapshot_risk == "high" or mark.get("risk") == "high":
+                if args.defer_body:
+                    ledger = load(ledger_path) if args.ledger else None
+                reasons += behavior_check_reasons(ledger_path.with_name("behavior-checks.json"), args.head, ledger)
+    except (Missing, OSError, KeyError, TypeError, AttributeError) as exc:
         reasons = [f"gate could not read evidence: {exc}"]
     pending, tooling, hard = [], [], []
     for reason in reasons:

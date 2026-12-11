@@ -70,7 +70,10 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
     publishing.
 12. **High-risk critic.** When `scripts/classify-risk.py` prints `high`, spawn
     the critic before verdict. The critic walks contracts, integration/state,
-    and security/data-loss on one spawn, without voting findings off. When
+    and security/data-loss on one spawn, adding verified material findings at
+    their actual severity. For deep passes, complete the behavior checks in
+    [nodes/review.md](nodes/review.md#phase-9d--behavior-checks-across-files)
+    before binding findings, including after batch merge. When
     the script prints `low`, skip the spawn. High risk with no completed
     critic posts nothing that run (retry once first), marker `critic=failed`.
 13. **Approve the reviewed head only.** Pin the full reviewed SHA, re-review
@@ -125,7 +128,7 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
 | Codegraph / caller queries | 8 | 3 |
 | Nits published | 5, collapsed block, never inline | 5 |
 | Neighbour test files | inspect changed exports' tests and API contract mocks, within existing file/query caps | same |
-| Critic (risk=high only) | 1 spawn, 4 Reads, 2 new blockers | same |
+| Critic (risk=high only) | 1 spawn, 4 Reads, 3 caller queries | same |
 
 Large PR (`additions + deletions > 2500` or `changedFiles > 25`): keep the caps,
 review hotspots first (auth, permissions, data writes, migrations, public API,
