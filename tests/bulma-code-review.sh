@@ -949,3 +949,4 @@ echo "all passed"
 
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_review_snapshot.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_review_batches.py"
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_verified_review_scope.py"

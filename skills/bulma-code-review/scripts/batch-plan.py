@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import argparse
 import codecs
+import hashlib
 import importlib.util
 import json
 import re
+import runpy
+import subprocess
 from collections import OrderedDict
 from pathlib import Path
 
@@ -24,6 +27,7 @@ VERY_LARGE_CHURN = 5000
 MAX_FILES = 15
 MAX_CHURN = 1500
 SEVERITY = {"blocker": 0, "major": 1, "medium": 2, "minor": 2, "nit": 3}
+OID = re.compile(r"[0-9a-f]{40}")
 GIT_B = re.compile(r'^diff --git ("a/(?:[^"\\]|\\.)*"|a/.+?) ("b/(?:[^"\\]|\\.)*"|b/.+)$')
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@", re.M)
 MECHANICAL_SUFFIXES = (".lock", ".snap", ".min.js", ".map", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp")
@@ -129,30 +133,197 @@ def plan_batches(files: list[dict], max_files: int, max_churn: int) -> list[list
     return batches
 
 
-def plan(directory: Path, max_files: int, max_churn: int, full_coverage: bool = False) -> dict:
+def hunk_counts(files, sections):
+    counts = {}
+    for item in files:
+        path = item["filename"]
+        section = sections.get(path)
+        if section is None:
+            raise ValueError(f"no diff section for {path}; refresh the pinned patch")
+        hunks = HUNK.split(section)[1:]
+        added = sum(line.startswith("+") for hunk in hunks for line in hunk.split("\n")[1:])
+        deleted = sum(line.startswith("-") for hunk in hunks for line in hunk.split("\n")[1:])
+        if (added, deleted) != (int(item.get("additions") or 0), int(item.get("deletions") or 0)):
+            raise ValueError(f"diff line counts do not match the file list for {path}; refresh the pinned patch")
+        counts[path] = len(hunks)
+    return counts
+
+
+def git(checkout, *args):
+    result = subprocess.run(["git", "--no-replace-objects", "-C", str(checkout), *args], capture_output=True)
+    if result.returncode != 0:
+        raise ValueError(f"pinned git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
+
+
+def merge_base(checkout, base, head):
+    if not all(isinstance(oid, str) and OID.fullmatch(oid) for oid in (base, head)):
+        raise ValueError("review scope requires exact commit IDs")
+    bases = git(checkout, "merge-base", "--all", base, head).decode().split()
+    if len(bases) != 1:
+        raise ValueError("review scope requires a unique merge base")
+    return bases[0]
+
+
+def git_patch(checkout, old, head):
+    diff = ("diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+            "--ignore-submodules=none", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/")
+    patch = git(checkout, *diff, "-U3", old, head).decode("utf-8", errors="replace")
+    stats = git(checkout, *diff, "--numstat", "-z", old, head).decode("utf-8", errors="surrogateescape")
+    files = []
+    for stat in stats.rstrip("\0").split("\0") if stats else ():
+        added, deleted, path = stat.split("\t", 2)
+        files.append({"filename": path, "additions": int(added) if added != "-" else 0,
+                      "deletions": int(deleted) if deleted != "-" else 0})
+    return patch, files
+
+
+def check_batches(manifest, counts):
+    planned = {}
+    for batch in manifest["batches"]:
+        batch_counts = batch["hunk_counts"]
+        if set(batch["files"]) != batch_counts.keys() or planned.keys() & batch_counts.keys():
+            raise ValueError("batch file list does not match the pinned scope")
+        planned.update(batch_counts)
+    if planned != counts or manifest["changed_files"] != len(counts):
+        raise ValueError("batch hunk counts do not match the pinned scope")
+
+
+def batch_patch(paths, sections):
+    return "".join(dict.fromkeys(sections[path] for path in paths if path in sections))
+
+
+def legacy_baseline(archive, checkout, snapshot, base, prior):
+    """Adopt a pre-scope review only when its exact published artifact and full ledger survive."""
+    if not archive or prior["pass"] != "deep":
+        return False
+    try:
+        old = json.loads((archive / "snapshot.json").read_text())
+        review = json.loads((archive / "verified-review.json").read_text())
+        manifest = json.loads((archive / "batches.json").read_text())
+        if (old["repo"], old["pr"], old["head"]) != (snapshot["repo"], snapshot["pr"], prior["sha"]):
+            return False
+        if merge_base(checkout, old["base"], old["head"]) != base:
+            return False
+        if (review["html_url"], review["commit_id"], review["body"]) != (prior["url"], prior["sha"], prior["body"]):
+            return False
+        if manifest["reason"] != "full_coverage":
+            return False
+        patch = (archive / "PR_PATCH.diff").read_text(encoding="utf-8", errors="replace")
+        check_batches(manifest, hunk_counts(flat_files(archive), split_patch(patch)))
+        return merge(archive, write=False)[1]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def recorded_scope(checkout, base, head, mark):
+    if mark.get("diff_base") != base or mark.get("preflight") != "1":
+        return False
+    if (mark.get("risk"), mark.get("critic")) not in (("low", "skip"), ("low", "ran"), ("high", "ran")):
+        return False
+    if mark.get("review_scope") == "full":
+        return mark.get("pass") == "deep" and mark.get("from") == base
+    start = mark.get("from", "")
+    return (mark.get("review_scope") == "delta" and mark.get("pass") == "light"
+            and start != head and OID.fullmatch(start)
+            and merge_base(checkout, start, head) == start)
+
+
+def complete_marker(mark):
+    keys = mark.get("open", "").split("|")
+    counts = [mark.get(name, "0") for name in ("blockers", "majors", "mediums")]
+    if not all(re.fullmatch(r"[0-9]+", count) for count in counts):
+        return False
+    total = sum(map(int, counts))
+    return keys == ["-"] if total == 0 else len(set(keys)) == len(keys) == total and not {"", "-"} & set(keys)
+
+
+def scoped_inputs(directory, checkout, prior, archive):
     snapshot = json.loads((directory / "snapshot.json").read_text())
-    files = flat_files(directory)
-    large, reason = very_large(files, snapshot)
+    head = snapshot["head"]
+    base = merge_base(checkout, snapshot["base"], head)
+    mode, start = "full", base
+    source = None
+    if prior:
+        source = {key: prior[key] for key in ("sha", "url", "open")}
+        source["body_sha256"] = hashlib.sha256(prior["body"].encode()).hexdigest()
+        old = prior["sha"]
+        mark = prior["marker"]
+        if (old != head and prior["url"] and not prior["newer_unverified"] and OID.fullmatch(old)
+                and mark.get("preflight") == "1" and complete_marker(mark)):
+            try:
+                continuous = merge_base(checkout, old, head) == old
+                continuous = continuous and merge_base(checkout, snapshot["base"], old) == base
+                if continuous and (recorded_scope(checkout, base, old, mark)
+                                   or legacy_baseline(archive, checkout, snapshot, base, prior)):
+                    mode, start = "delta", old
+            except ValueError:
+                pass
+    if mode == "delta":
+        patch, files = git_patch(checkout, start, head)
+    else:
+        patch = (directory / "PR_PATCH.diff").read_text(encoding="utf-8", errors="replace")
+        files = flat_files(directory)
+    risk = _risk().classify([item["filename"] for item in files], patch, len(files), sum(map(churn, files)))
+    if snapshot.get("risk") == "high":
+        risk = "high"
+    scope = {"review_scope": mode, "diff_base": base, "from": start,
+             "pass": "light" if mode == "delta" else "deep", "risk": risk}
+    return snapshot, patch, files, {"marker": scope, "prior": source}
+
+
+def verify_scope(directory, checkout, prior, archive, head, mark):
+    if mark.get("reason") == "promote":
+        snapshot = json.loads((directory / "snapshot.json").read_text())
+        base = merge_base(checkout, snapshot["base"], snapshot["head"])
+        old_mark = prior["marker"] if prior else {}
+        if (not prior or prior["newer_unverified"] or not prior["body"].startswith("## ⏸️ Deferred:") or prior["sha"] != head
+                or head != snapshot["head"] or prior["open"] != "-"
+                or old_mark.get("reason") not in ("ci_red", "ci_unknown", "review_pending")
+                or any(old_mark.get(key, "0") != "0" for key in ("blockers", "majors", "mediums"))
+                or not recorded_scope(checkout, base, head, old_mark)
+                or any(mark.get(key) != old_mark.get(key)
+                       for key in ("review_scope", "diff_base", "from", "pass", "risk", "critic"))):
+            raise ValueError("promotion requires a clean completed deferral on this same scope and head")
+        return {"prior": None}
+    snapshot, patch, files, scope = scoped_inputs(directory, checkout, prior, archive)
+    manifest = json.loads((directory / "batches.json").read_text())
+    if snapshot["head"] != head or manifest.get("scope") != scope:
+        raise ValueError("scope plan is stale for the pinned head, base or previous review")
+    if any(mark.get(key) != value for key, value in scope["marker"].items()):
+        raise ValueError("published marker does not match the verified scope")
+    sections = split_patch(patch)
+    check_batches(manifest, hunk_counts(files, sections))
+    if (directory / "PATCH.diff").read_text() != patch or any(
+        (directory / batch["dir"] / "PATCH.diff").read_text() != batch_patch(batch["files"], sections)
+        for batch in manifest["batches"]
+    ):
+        raise ValueError("planned patch does not match the pinned scope")
+    if not merge(directory, write=False)[1]:
+        raise ValueError("scope has unchecked files or hunks")
+    return scope
+
+
+def plan(directory: Path, max_files: int, max_churn: int, full_coverage: bool = False, *,
+         checkout=None, prior=None, archive=None) -> dict:
+    snapshot = json.loads((directory / "snapshot.json").read_text())
     out = directory / "batches.json"
-    if not large and not full_coverage:
-        out.unlink(missing_ok=True)
-        return {"batched": False, "reason": reason}
     out.unlink(missing_ok=True)
-    sections = split_patch((directory / "PR_PATCH.diff").read_text(encoding="utf-8", errors="replace"))
-    hunk_counts = {}
+    scope = None
+    if checkout is not None:
+        snapshot, patch, files, scope = scoped_inputs(directory, checkout, prior, archive)
+        full_coverage = True
+    else:
+        files = flat_files(directory)
+    large, reason = very_large(files, snapshot)
+    if not large and not full_coverage:
+        return {"batched": False, "reason": reason}
+    if scope is None:
+        patch = (directory / "PR_PATCH.diff").read_text(encoding="utf-8", errors="replace")
+    sections = split_patch(patch)
     if full_coverage:
         reason = "full_coverage"
-        for item in files:
-            path = item["filename"]
-            section = sections.get(path)
-            if section is None:
-                raise ValueError(f"no diff section for {path}; refresh the pinned patch")
-            hunks = HUNK.split(section)[1:]
-            added = sum(line.startswith("+") for hunk in hunks for line in hunk.split("\n")[1:])
-            deleted = sum(line.startswith("-") for hunk in hunks for line in hunk.split("\n")[1:])
-            if (added, deleted) != (int(item.get("additions") or 0), int(item.get("deletions") or 0)):
-                raise ValueError(f"diff line counts do not match the file list for {path}; refresh the pinned patch")
-            hunk_counts[path] = len(hunks)
+        counts = hunk_counts(files, sections)
     batches = plan_batches(files, max_files, max_churn)
     listing = []
     for index, batch in enumerate(batches, 1):
@@ -162,14 +333,7 @@ def plan(directory: Path, max_files: int, max_churn: int, full_coverage: bool = 
             (folder / stale).unlink(missing_ok=True)
         paths = [item["filename"] for item in batch]
         (folder / "FILES.txt").write_text("\n".join(paths) + "\n")
-        seen: set[str] = set()
-        chunks = []
-        for path in paths:
-            text = sections.get(path, "")
-            if text and text not in seen:
-                seen.add(text)
-                chunks.append(text)
-        (folder / "PATCH.diff").write_text("".join(chunks))
+        (folder / "PATCH.diff").write_text(batch_patch(paths, sections))
         listing.append({
             "id": f"{index:02d}",
             "dir": str(folder.relative_to(directory)),
@@ -179,11 +343,18 @@ def plan(directory: Path, max_files: int, max_churn: int, full_coverage: bool = 
             "missing_patch": [p for p in paths if p not in sections],
         })
         if full_coverage:
-            listing[-1]["hunk_counts"] = {path: hunk_counts[path] for path in paths}
+            listing[-1]["hunk_counts"] = {path: counts[path] for path in paths}
     result = {"head": snapshot["head"], "base": snapshot["base"], "reason": reason,
               "changed_files": len(files), "batches": listing}
+    summary = {"batched": True, "reason": reason, "batches": len(listing), "changed_files": len(files)}
+    if scope is not None:
+        (directory / "PATCH.diff").write_text(patch)
+        (directory / "FILES.txt").write_text("".join(item["filename"] + "\n" for item in files))
+        (directory / "carry-forward.json").unlink(missing_ok=True)
+        result["scope"] = summary["scope"] = scope
+        summary["hunks"] = sum(counts.values())
     out.write_text(json.dumps(result, indent=2))
-    return {"batched": True, "reason": reason, "batches": len(listing), "changed_files": len(files)}
+    return summary
 
 
 def finding_key(finding: dict) -> tuple:
@@ -192,7 +363,7 @@ def finding_key(finding: dict) -> tuple:
             str(finding.get("criterion") or ""), str(finding.get("evidence_url") or ""))
 
 
-def merge(directory: Path) -> tuple[dict, bool]:
+def merge(directory: Path, write=True) -> tuple[dict, bool]:
     manifest = json.loads((directory / "batches.json").read_text())
     snapshot = json.loads((directory / "snapshot.json").read_text())
     if manifest.get("head") != snapshot.get("head") or manifest.get("base") != snapshot.get("base"):
@@ -247,8 +418,9 @@ def merge(directory: Path) -> tuple[dict, bool]:
             if previous is None or SEVERITY.get(item.get("severity"), 9) < SEVERITY.get(previous.get("severity"), 9):
                 findings[key] = dict(item, batch=batch["id"])
     ordered = sorted(findings.values(), key=lambda f: (SEVERITY.get(f.get("severity"), 9), f.get("batch", "")))
-    (directory / "coverage.json").write_text(json.dumps(coverage, indent=2))
-    (directory / "findings.json").write_text(json.dumps(ordered, indent=2))
+    if write:
+        (directory / "coverage.json").write_text(json.dumps(coverage, indent=2))
+        (directory / "findings.json").write_text(json.dumps(ordered, indent=2))
     complete = not missing_batches and not uncovered
     summary = {
         "complete": complete,
@@ -270,10 +442,21 @@ def main() -> int:
     parser.add_argument("--max-churn", type=int, default=MAX_CHURN)
     parser.add_argument("--full-coverage", action="store_true",
                         help="plan any PR size and require per-hunk coverage when merging that plan")
+    parser.add_argument("--checkout", type=Path, help="plan full or delta coverage from pinned Git commits")
+    parser.add_argument("--me", help="authenticated review author, required with --checkout")
+    parser.add_argument("--prior-dir", type=Path, help="archived full-coverage snapshot for a legacy review")
     args = parser.parse_args()
     try:
         if args.action == "plan":
-            print(json.dumps(plan(args.dir, args.max_files, args.max_churn, args.full_coverage)))
+            prior = None
+            if args.checkout:
+                if not args.me:
+                    parser.error("--checkout requires --me")
+                history = runpy.run_path(str(Path(__file__).with_name("gate.py")))
+                sources = {name: json.loads((args.dir / f"{name}.json").read_text()) for name in ("reviews", "comments")}
+                prior = history["prior_code_artifact"](sources, args.me.lower())
+            print(json.dumps(plan(args.dir, args.max_files, args.max_churn, args.full_coverage,
+                                  checkout=args.checkout, prior=prior, archive=args.prior_dir)))
             return 0
         summary, complete = merge(args.dir)
         print(json.dumps(summary))

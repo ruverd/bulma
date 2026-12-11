@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import re
+import runpy
 import sys
 from collections import Counter
 from pathlib import Path
@@ -316,14 +317,17 @@ def needs_deep(reviews: list[dict[str, Any]], comments: list[dict[str, Any]], me
     return pending
 
 
-def prior_code_review(sources: dict[str, Any], me: str) -> dict[str, Any] | None:
+def prior_code_artifact(sources: dict[str, Any], me: str) -> dict[str, Any] | None:
     candidates = []
+    formal = []
     for review in flat(sources["reviews"]):
         if login(review) != me or review.get("state") not in DECISIVE:
             continue
+        order = review.get("submitted_at") or "", review.get("id") or 0
+        formal.append(order)
         mark = marker(review.get("body") or "")
         if mark.get("sha") and mark["sha"] == review.get("commit_id") and mark.get("pass") in ("deep", "light"):
-            candidates.append((review.get("submitted_at") or "", review.get("html_url"), mark))
+            candidates.append((order, review, mark))
     for comment in flat(sources["comments"]):
         if login(comment) != me:
             continue
@@ -331,11 +335,18 @@ def prior_code_review(sources: dict[str, Any], me: str) -> dict[str, Any] | None
         mark = marker(body)
         if (body.startswith("## ⏸️ Deferred:") and mark.get("sha") and mark.get("reason") not in DEEP_REASONS
                 and mark.get("pass") in ("deep", "light")):
-            candidates.append((comment.get("created_at") or "", comment.get("html_url"), mark))
+            candidates.append(((comment.get("created_at") or "", comment.get("id") or 0), comment, mark))
     if not candidates:
         return None
-    _, url, mark = max(candidates, key=lambda candidate: candidate[0])
-    return {"sha": mark["sha"], "url": url, "pass": mark["pass"], "open": mark.get("open", "-")}
+    order, artifact, mark = max(candidates, key=lambda candidate: candidate[0])
+    return {"sha": mark["sha"], "url": artifact.get("html_url"), "pass": mark["pass"],
+            "open": mark.get("open", "-"), "marker": mark, "body": artifact.get("body"),
+            "newer_unverified": bool(formal and max(formal) > order)}
+
+
+def prior_code_review(sources: dict[str, Any], me: str) -> dict[str, Any] | None:
+    artifact = prior_code_artifact(sources, me)
+    return {key: artifact[key] for key in ("sha", "url", "pass", "open")} if artifact else None
 
 
 def template(body: str, head: str) -> list[str]:
@@ -433,6 +444,7 @@ def behavior_check_reasons(path: Path, head: str, ledger: Any) -> list[str]:
 
 def approval(
     args: argparse.Namespace, body: str, data: dict[str, Any], context: dict[str, Any], ledger: Any,
+    verified_delta: bool,
 ) -> list[str]:
     rows = {name.strip(): value for name, value in ROW.findall(body)}
     mark = marker(body)
@@ -447,7 +459,7 @@ def approval(
         reasons.append("marker still lists blockers, majors, mediums or open findings")
     if mark.get("risk") == "high" and mark.get("critic") != "ran":
         reasons.append(f"risk=high but critic={mark.get('critic', 'missing')}")
-    if needs_deep(data["reviews"], data["comments"], args.me) and mark.get("pass") != "deep":
+    if needs_deep(data["reviews"], data["comments"], args.me) and mark.get("pass") != "deep" and not verified_delta:
         reasons.append("approval after my own change request or coverage/uncertainty defer needs pass=deep")
     if not isinstance(ledger, dict):
         reasons.append("bound findings ledger missing (--ledger)")
@@ -455,6 +467,31 @@ def approval(
         for bucket, finding in material_findings(ledger):
             reasons.append(f"{finding['severity']} in ledger ({bucket}): {finding.get('title', '?')}")
     return reasons
+
+
+def verify_scope(args, root, mark):
+    if not args.checkout:
+        return ["verified review scope requires --checkout"]
+    try:
+        planner = runpy.run_path(str(Path(__file__).with_name("batch-plan.py")))
+        prior = prior_code_artifact({name: load(root / f"{name}.json") for name in ("reviews", "comments")}, args.me)
+        scope = planner["verify_scope"](root, args.checkout, prior, args.prior_dir, args.head, mark)
+        if scope["prior"] and scope["prior"]["open"] != "-":
+            findings = load(root / "carry-forward.json")
+            expected = set(scope["prior"]["open"].split("|"))
+            published = set(mark.get("open", "-").split("|"))
+            if findings.get("head") != args.head or findings.get("review") != scope["prior"]["url"]:
+                return ["carry-forward evidence is for another head or review"]
+            entries = findings["findings"]
+            if entries.keys() != expected or any(
+                not nonempty_text(entry.get("evidence"))
+                or entry.get("status") != ("carried" if key in published else "closed")
+                for key, entry in entries.items()
+            ):
+                return ["carry-forward evidence must reconcile every prior open finding"]
+    except (Missing, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return [f"verified review scope: {exc}"]
+    return []
 
 
 def main() -> int:
@@ -467,6 +504,8 @@ def main() -> int:
     parser.add_argument("--me", required=True)
     parser.add_argument("--head", required=True, help="live headRefOid")
     parser.add_argument("--ledger", help="bind-findings.py output for this pass")
+    parser.add_argument("--checkout", type=Path, help="require complete coverage of the verified Git review scope")
+    parser.add_argument("--prior-dir", type=Path, help="archived full-coverage snapshot for a legacy review")
     parser.add_argument("--bot-login", action="append", default=[], help="ignored; kept for old callers")
     args = parser.parse_args()
     args.me = args.me.lower()
@@ -489,6 +528,8 @@ def main() -> int:
             payload = load(Path(args.payload))
             event, body = payload.get("event", ""), payload.get("body", "")
         reasons = template(body, args.head)
+        mark = marker(body)
+        review_pass = mark.get("pass")
         if args.defer_body and not body.startswith("## ⏸️ Deferred:"):
             reasons.append("defer-body must use the Deferred header")
         if not args.defer_body and payload.get("commit_id") != args.head:
@@ -497,6 +538,13 @@ def main() -> int:
             reasons.append(f"event {event or 'missing'} is not a verdict: APPROVE, REQUEST_CHANGES, or DEFER as an issue comment")
         ledger_path = Path(args.ledger) if args.ledger else root / "bound.json"
         ledger = None
+        verified_delta = False
+        if (args.checkout and review_pass in CODE_PASSES) or "review_scope" in mark:
+            if mark.get("reason") == "promote" and event != "APPROVE":
+                reasons.append("only APPROVE can promote a completed deferral")
+            scope_reasons = verify_scope(args, root, mark)
+            reasons += scope_reasons
+            verified_delta = not scope_reasons and mark.get("review_scope") == "delta"
         if event == "REQUEST_CHANGES":
             try:
                 ledger = load(ledger_path) if args.ledger else None
@@ -517,24 +565,30 @@ def main() -> int:
                 "rollup": load(root / "rollup.json"),
                 "ci_scope": load(root / "ci-scope.json") if (root / "ci-scope.json").exists() else {},
             }
-            reasons += approval(args, body, data, review_context(root, args.head, args.me, sources), ledger)
-        mark = marker(body)
-        review_pass = mark.get("pass")
+            reasons += approval(args, body, data, review_context(root, args.head, args.me, sources), ledger,
+                                verified_delta)
         if event in ("APPROVE", "REQUEST_CHANGES") and review_pass not in CODE_PASSES:
             reasons.append("review verdict requires a deep or light code review")
         if args.defer_body and mark.get("reason") == "review_pending" and review_pass not in CODE_PASSES:
             reasons.append("review_pending requires a completed code review")
-        if review_pass == "deep":
+        if review_pass == "deep" or verified_delta:
             snapshot_path = root / "snapshot.json"
             snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
             snapshot_risk = snapshot.get("risk") if snapshot.get("head") == args.head else None
-            if snapshot_risk and mark.get("risk") != snapshot_risk:
-                reasons.append("deep review risk does not match the pinned snapshot")
+            if snapshot_risk and (review_pass == "deep" or snapshot_risk == "high") and mark.get("risk") != snapshot_risk:
+                reasons.append(f"{'deep' if review_pass == 'deep' else 'delta'} review risk does not match the pinned snapshot")
         if review_pass in CODE_PASSES:
             if mark.get("risk") not in ("low", "high"):
                 reasons.append("code review must declare the classified risk")
             if args.defer_body and args.ledger:
                 ledger = load(ledger_path)
+            if args.defer_body and (args.checkout or "review_scope" in mark):
+                if not isinstance(ledger, dict):
+                    reasons.append("bound findings ledger missing for completed deferral")
+                elif list(material_findings(ledger)) or mark.get("open") != "-":
+                    reasons += change_request(body, ledger)
+                if mark.get("risk") == "high" and mark.get("critic") != "ran":
+                    reasons.append("completed high-risk deferral requires the critic")
             reasons += behavior_check_reasons(ledger_path.with_name("behavior-checks.json"), args.head, ledger)
     except (Missing, OSError, KeyError, TypeError, AttributeError) as exc:
         reasons = [f"gate could not read evidence: {exc}"]

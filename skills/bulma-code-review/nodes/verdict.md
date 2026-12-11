@@ -87,7 +87,7 @@ not DEFER, whoever dismissed it.
 | clean, coverage incomplete | no artifact this run; report the uncovered files in chat |
 | an uncertainty (fact outside the repo and CI) | no verdict effect. List it under Not verified; the verdict comes from the findings |
 | risk high, critic did not complete, no blocker/major/medium | retry the critic once; still failed → no artifact this run, report `critic=failed` in chat |
-| prior own REQUEST_CHANGES, or my DEFER/COMMENT `coverage\|uncertainty\|critic_failed` (older runs), and this pass was not deep on the full diff | run the deep pass; never APPROVE from a light pass |
+| prior own REQUEST_CHANGES or an older coverage, uncertainty or critic failure | require a deep pass or a [verified complete delta](pass_decision.md#complete-coverage-requested-by-the-host) with all carried material findings closed |
 | empty delta after my own APPROVE, all approval gates above pass | **APPROVE**, body says no code changes |
 | `gate.py` exits 1 | do not APPROVE. REQUEST_CHANGES if the ledger has a blocker, major or medium; DEFER `reason=ci_red` for CI red or pending; otherwise fix the payload (template, marker, deep pass) and re-run the gate. Never fall back to COMMENT. Do not dismiss my approval |
 | `gate.py` exits 4 (another reviewer's open change request or blocking concern) | **DEFER** `reason=review_pending` with their links |

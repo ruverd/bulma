@@ -64,6 +64,41 @@ promotion. Run a fresh deep pass under the new rules, preserving prior findings.
 A second DEFER for a reason already posted on the same SHA is a duplicate artifact:
 skip and report in chat instead. `ci_pending` is never posted; that path is wait_ci.
 
+## Complete coverage requested by the host
+
+After same-head skip, wait and promotion checks, use the planner's verified
+scope for any admitted diff review. It replaces the table's deep/light choice.
+Run it in the pinned checkout after the preflight snapshot and Phase 1:
+
+```bash
+python3 scripts/batch-plan.py plan --dir "$REVIEW_DIR" --full-coverage \
+  --checkout "$CHECKOUT" --me "$ME"
+```
+
+- First review, new evidence that requires a review on the same head, an
+  unverified prior review, missing history, rewritten history or a different
+  merge base → **deep** over the entire pinned PR diff.
+- A different head descending from the last verified code-review head on
+  the same merge base → **light**, covering every file and hunk from that
+  SHA to the pinned head. This includes follow-ups to our change requests.
+- Gate-only deferrals never advance the baseline. Dismissal preserves review
+  coverage and findings. Reuse a verified decisive artifact for an ordinary
+  repeat request on the same live head.
+
+The planner uses scope markers from our own completed reviews. For a
+pre-scope deep review, supply `--prior-dir` if its archive contains
+`verified-review.json`, the pinned snapshot and complete full-coverage
+batches. The planner matches the archive to the exact prior artifact. Supply
+the same archive to the publish gate. If Git objects are missing, fetch the
+exact head and base SHAs and retry before settling on full coverage.
+
+Record the planner's marker fields and complete [all planned batches](batches.md).
+Follow affected callers and contracts at the pinned head, including unchanged
+files, and re-verify all prior material findings. An exact-head clean scoped
+deferral can promote under the usual live gates and case-evidence refresh.
+
+## Default deep/light selection
+
 A light pass only reads the delta, so it can only keep an approval-shaped
 verdict that was already APPROVE. Whatever the earlier deep pass missed is
 never looked at again unless the flip back to APPROVE reruns Phases 5–6 on the
@@ -121,7 +156,7 @@ commit and a review per round and teaches the author nothing.
 
 Before reviewing a new head, use the previous code review to map the fix and
 its callers. Read the delta from that SHA to the pinned head, then complete the
-selected pass. A host requiring whole-diff review still completes every batch.
+selected pass. With complete coverage, finish every batch in the verified scope.
 Use the full diff to check the PR's contract, including the affected rollout,
 retry and negative paths where they apply.
 
@@ -154,8 +189,8 @@ copy of the old context. Missing tracker/rule evidence invalidates reuse.
 Run `scripts/snapshot.py check --dir "$REVIEW_DIR" --context "$REVIEW_DIR/CONTEXT.json"`.
 Success reuses only completed code analysis, including carried findings and
 coverage. Refresh case evidence before resuming at verdict with live CI and
-room evidence. If prior own
-REQUEST_CHANGES or coverage/uncertainty/critic_failed requires deep, the retained
-pass must be deep too. A changed head, base, PR text, context, policy or artifact
-invalidates the cache. Apply the normal deep/light rules above. Never turn an
+room evidence. The retained pass must meet the chosen deep/light policy. In
+complete coverage mode, keep its batch and carry-forward evidence for the
+publish gate, which checks the prior review again. A changed head, base, PR
+text, context, policy or artifact invalidates the cache. Never turn an
 unfinished review into a completed analysis just to save work.
