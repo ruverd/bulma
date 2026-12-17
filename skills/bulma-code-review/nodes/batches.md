@@ -53,6 +53,9 @@ Spawn one fresh worker per batch ([bulma-host](../../bulma-host/SKILL.md)
 
 - `REVIEW_DIR`, the batch dir, `HEAD_SHA`, `AC.md`
 - the axes in [review.md](review.md) and [EVIDENCE.md](../references/EVIDENCE.md)
+- the pinned review checkout, if available, for
+  [contract discovery](../references/EVIDENCE.md#contract-discovery) with
+  `--batch` set to the active batch dir
 - the constraint: **review only the files in this batch's `FILES.txt`; read
   source at `HEAD_SHA`; do not post anything on GitHub; do not spawn workers**
 

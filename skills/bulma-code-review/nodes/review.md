@@ -150,6 +150,11 @@ migration reversibility and backfill, id or tenant scoping on every query that
 touches shared tables. User input reaching a typed column (uuid, int, enum)
 with no format check, so a bad value is a 500 instead of a 400 or 404.
 
+At the start of this phase on either pass, generate
+[pinned contract leads](../references/EVIDENCE.md#contract-discovery) for the
+active patch. Use the locations to start the trace, then read the actual code
+at `HEAD_SHA`.
+
 Trace provider → client wrapper → consumer and compare test mocks with that
 actual wire shape. For `{ success, data }`, identify exactly where the envelope
 is unwrapped. A mock returning a bare array cannot prove a consumer handles the
