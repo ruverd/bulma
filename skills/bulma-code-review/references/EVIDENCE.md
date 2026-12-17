@@ -24,6 +24,36 @@ cannot run, record the reason and continue source review. Apply existing
 coverage rule (verdict.md §7) and list uncertainties under Not verified; missing local execution alone is not
 a fabricated defect and never turns unknown CI green.
 
+## Contract discovery
+
+After the spec phase, run from the review skill directory:
+
+```bash
+python3 scripts/contract-leads.py --dir "$REVIEW_DIR" --checkout "$REVIEW_CHECKOUT"
+```
+
+In a batch, add `--batch "$BATCH_DIR"`. The command uses the active
+`PATCH.diff` for seeds and omits paths in the pass-wide `FILES.txt` from its
+leads. On a verified delta, an earlier PR change can qualify if it is unchanged
+in this delta. No diff scope, ledger, or publication state is written.
+
+The search starts with changed declarations, route literals and module names.
+It follows up to two rounds of related names to find wrappers, consumers and
+test doubles. Julius can add structural callers from a fresh temporary graph
+when the checkout is clean and at the pinned head. Literal search reads only
+tracked blobs at the snapshot SHA, including when the graph is unavailable,
+stale, or has no edges. Use a checkout or mirror that already has the pinned
+commit. When no such source is available, continue the usual pinned forge
+source reads and caller queries.
+
+Read the JSON only for the active SHA. Each candidate gives a changed seed and
+a file and line to inspect. Check the provider and wrapper return values,
+what the consumer actually reads, and whether the test replaces either with
+a different shape. Use existing read and query budgets. Search caps and
+dynamic references can leave gaps. An empty, limited, or unavailable result
+does not establish coverage or a defect. Record verified behavior in Coverage
+and apply the existing rules for findings and required evidence.
+
 ## Tests that distinguish the defect
 
 For changed runtime behavior, identify the concrete success, failure and
