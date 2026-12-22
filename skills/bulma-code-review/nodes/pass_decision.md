@@ -14,7 +14,7 @@ Filter by `$ME` only for our ledger. Keep room evidence from all authors.
 ```
 <!-- bulma-review: v=1 pass=deep|light|none sha=<sha> blockers=<n> majors=<n> mediums=<n> reason=<slug>
      open=<path>:<line>:<slug>|<path>:<line>:<slug> risk=low|high critic=skip|ran|failed
-     round=<n> first=<sha> preflight=1 -->
+     round=<n> first=<sha> preflight=1 policy=2 -->
 ```
 
 `round=` counts my REQUEST_CHANGES artifacts on this PR, this one included
@@ -24,7 +24,7 @@ these fields counts its REQUEST_CHANGES reviews
 from the review list and takes `first=` from the oldest `pass=deep` marker.
 
 `reason=` carries the DEFER reason (`ci_red`, `ci_unknown`, `draft`,
-`conflict`, `review_pending`, `review_context_unknown`) on every DEFER. There
+`conflict`, `review_pending`, `review_context_unknown`, `acceptance_pending`) on every DEFER. There
 is no COMMENT review verdict; older COMMENT markers are read as withdrawn.
 
 `pass=none` means the run stopped at a §3 gate and **read no code**. Any decision
@@ -38,8 +38,11 @@ Slugs are short kebab-case labels of the finding title. Acceptance mediums use
 `acceptance:<criterion-slug>` instead of a code location. Older markers without
 `mediums=` mean zero mediums; all new markers include the count.
 
-A review without a marker (older tooling, manual review) still counts: use its
-`commit_id` as `sha` and its `state` as the verdict.
+A review under an older policy still supplies history and carry-forward
+evidence. It cannot supply a reusable verdict. Use the preflight
+`same_head_verdict` URL for same-head reuse, then apply the current evidence and
+context checks. A same-head review without current policy provenance needs
+a fresh pass.
 Missing `preflight=1` or retained one-hop evidence cannot qualify for skip or
 promotion. Run a fresh deep pass under the new rules, preserving prior findings.
 `preflight=1` identifies this protocol; it does not mean the gates passed.
@@ -48,12 +51,13 @@ promotion. Run a fresh deep pass under the new rules, preserving prior findings.
 |---|---|
 | none | **deep** |
 | `prior_code_review.open` contains an acceptance key | recheck PR evidence and waivers even on an unchanged SHA before skip; changed evidence needs a fresh verdict, APPROVE after our change request still requires deep |
-| `sha == headRefOid`, state APPROVED or CHANGES_REQUESTED | **skip** — post nothing, report in chat |
-| `sha == headRefOid`, DEFERRED `pass=deep\|light`, `reason=ci*` or `review_pending`, that gate now clear (CI green or `out_of_scope`; the change request approved or dismissed), `blockers=0 majors=0 mediums=0` | **promote** — §8.1, refresh case evidence |
+| `sha == headRefOid`, eligible `same_head_verdict`, no gate or evidence change | **skip** — post nothing, report in chat |
+| `sha == headRefOid`, DEFERRED `policy=2`, `pass=deep\|light`, `reason=ci*` or `review_pending`, that gate now clear (CI green or `out_of_scope`; the change request approved or dismissed), `blockers=0 majors=0 mediums=0` | **promote** — §8.1, refresh case evidence |
 | `sha == headRefOid`, COMMENTED (any reason, older runs) | **deep** — a COMMENT is not a verdict. Post one |
 | `sha == headRefOid`, DEFERRED `pass=none` `reason=ci_pending`, CI still pending | **wait_ci** — [LOOP.md](../LOOP.md). No new comment. |
 | `sha == headRefOid`, DEFERRED `pass=none` (gate), the gated condition is gone | **deep** — nothing was reviewed yet |
-| `sha == headRefOid`, DEFERRED, the gated condition still holds (not `ci_pending`, not `review_context`, not `review_context_unknown`) | **skip** — report the same reason in chat, post nothing |
+| `sha == headRefOid`, DEFERRED `reason=acceptance_pending` | Recheck requirement, stage and evidence. Review again if any changed. |
+| `sha == headRefOid`, DEFERRED `policy=2`, the gated condition still holds (not `ci_pending`, not `review_context`, not `review_context_unknown`) | **skip** — report the same reason in chat, post nothing |
 | `sha == headRefOid`, DEFERRED with `reason=uncertainty`, `coverage`, `critic_failed` or `head_changed` (withdrawn) | **deep** — re-review and post a code verdict |
 | `sha == headRefOid`, DEFERRED `reason=review_context` or `review_context_unknown` | **deep** — that defer skipped the diff. Review it |
 | `sha != headRefOid`, latest marker `pass=none` | **deep** on the full diff; use any earlier code review for carry-forward |
@@ -61,7 +65,7 @@ promotion. Run a fresh deep pass under the new rules, preserving prior findings.
 | `sha != headRefOid`, prior marker `pass=deep\|light`, same content (§Rebase only) | **rebase** — re-verify the ledger, no new diff review |
 | `sha != headRefOid`, prior marker `pass=deep\|light` | **light** on `sha..headRefOid` |
 
-A second DEFER for a reason already posted on the same SHA is a duplicate artifact:
+A second DEFER for a reason already posted under this policy on the same SHA with unchanged evidence is a duplicate artifact:
 skip and report in chat instead. `ci_pending` is never posted; that path is wait_ci.
 
 ## Complete coverage requested by the host
@@ -110,7 +114,7 @@ Dismiss it only after REQUEST_CHANGES for a code defect on the new head
 
 Skip output is chat-only: state the reason and the SHA. Do not touch the PR.
 If another reviewer has an open change request, do not skip. Review the code:
-REQUEST_CHANGES for a blocker, major or medium, otherwise DEFER `reason=review_pending`.
+REQUEST_CHANGES for a proven blocker or major, otherwise DEFER `reason=review_pending`.
 A dismissed change request is not open. Reevaluate
 `review_context`, `review_context_unknown`, and `head_changed` deferrals on
 every run. A prior `reason=human_signoff` is withdrawn: do not skip on it.

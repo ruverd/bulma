@@ -66,4 +66,6 @@ attribute actual stage gaps, save scoped prevention, and draft only actionable
 improvement tasks. A request for changes or LSTM invocation alone proves no
 miss. Issue publication requires authorized policy and an exact destination.
 
-Verified missing mandatory acceptance evidence is a medium and REQUEST_CHANGES, even with green CI. Optional evidence is a nit and does not block APPROVE on its own. Apply engine verdict §6 before treating acceptance questions as pending review context.
+Only a proven Blocker/Major authorizes REQUEST_CHANGES. Report Medium/Low
+findings as advisory. DEFER `acceptance_pending` for verified missing evidence
+explicitly required before merge. Preserve post-deploy validation at that stage. Apply engine verdict §6 before treating acceptance questions as pending review context.

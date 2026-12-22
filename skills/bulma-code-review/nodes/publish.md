@@ -138,7 +138,7 @@ for the shared known-only formatter and identity provenance rules.
 
 <!-- bulma-review: v=1 pass=deep sha=<full reviewed_sha> blockers=1 majors=2 mediums=1 reason=-
      open=acceptance:mutation-red-results|src/x.ts:42:unreset-retry-count|src/y.ts:10:missing-empty-list-test|src/a.ts:42:seat-cap-not-rechecked
-     risk=low critic=skip round=1 first=<full reviewed_sha> preflight=1 -->
+     risk=low critic=skip round=1 first=<full reviewed_sha> preflight=1 policy=2 -->
 ```
 
 The line under the header starts with the count: "1 blocker, 2 majors and 1 medium.",
@@ -185,7 +185,7 @@ prevention suggestion does not create a separate finding or approval gate.
 On first render `user.email` is still undefined, and this calls `send` anyway. Guard before the call and add a render test that asserts `send` is not called until the email loads.
 ```
 
-`⚠️ **Major.**` for majors; `⚠️ **Medium.**` for mediums. Acceptance findings belong in the body, with the criterion source and missing evidence instead of a fake code line. Include their stable `acceptance:<criterion-slug>` key in marker `open=`. No praise. No questions. No list of other ways to
+`⚠️ **Major.**` for majors; `⚠️ **Medium.**` for mediums. Acceptance findings belong in the body, with the required stage, criterion source and missing evidence instead of a fake code line. Include their stable `acceptance:<criterion-slug>` key in marker `open=`. No praise. No questions. No list of other ways to
 fix it.
 
 A finding with `instances` names the pattern and ends with "Same in" plus the
@@ -212,8 +212,10 @@ python3 scripts/gate.py --dir "$REVIEW_DIR" --defer-body "$BODY" --me "$ME" \
 Same template. A DEFER does not dismiss my standing approval
 ([PREFLIGHT.md](../references/PREFLIGHT.md) §Retire my stale approval). The marker carries the reason
 (`reason=ci_red`, `reason=draft`, ...). A DEFER is only for CI red, pending or
-unknown, draft, merge conflict, or another reviewer's open (not dismissed)
-change request or thread. Coverage, critic failure, a moved head and
+unknown, draft, merge conflict, another reviewer's open (not dismissed)
+change request or evidence-backed blocking concern, or verified evidence missing
+for an explicit pre-merge requirement. For `reason=acceptance_pending`, include
+the requirement, its source and the missing result in the findings. Coverage, critic failure, a moved head and
 uncertainties never DEFER and never post a COMMENT review. The line under the header is a sentence, not a status code.
 Use "CI is still red on lint and typecheck, so I did not read the diff." only
 for a real pre-diff gate: draft, conflict, or CI that actually failed. Never

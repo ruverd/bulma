@@ -4,7 +4,8 @@
 Reads the preflight cache in --dir and the review payload, then exits:
   0  post the payload as written
   1  blocked: do not APPROVE (reasons on stdout, one per line). REQUEST_CHANGES
-     for a blocker/major/medium, DEFER for CI red or pending, otherwise fix the payload
+     for a proven blocker/major, DEFER for missing required pre-merge evidence
+     or a CI gate, otherwise fix the payload
   4  another reviewer's concern is open (change request or blocking concern):
      DEFER reason=review_pending, never APPROVE and never a COMMENT review
   5  CI or evidence unreadable: DEFER reason=ci_unknown, never a COMMENT review
@@ -42,11 +43,13 @@ CI_RUN = re.compile(BUILD_TEST.pattern + r"|\bci\b", re.I)
 FAILED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale", "error"}
 DECISIVE = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 BLOCKING_LABEL = re.compile(
-    r"^\s*(?:\*\*|__)?\[(?:medium|major|high|blocker|blocking|critical)\](?:\*\*|__)?(?=\s|:|$)", re.I
+    r"^\s*(?:\*\*|__)?\[(?:major|high|blocker|blocking|critical)\](?:\*\*|__)?(?=\s|:|$)", re.I
 )
 PENDING_PREFIXES = ("open change request from ", "blocking review concern: ")
 DEEP_REASONS = {"coverage", "uncertainty", "critic_failed"}
-MATERIAL_SEVERITIES = ("blocker", "major", "medium")
+VERDICT_POLICY = "2"
+BLOCKING_SEVERITIES = ("blocker", "major")
+TRACKED_SEVERITIES = (*BLOCKING_SEVERITIES, "medium")
 FINDING_TITLE = re.compile(r"^\d+\. [^\n]*?\*\*(.+?)\*\*", re.M)
 BEHAVIOR_CHECKS = ("transitions", "overlap", "related_paths")
 SOURCE_LINE = re.compile(r".+:[1-9]\d*")
@@ -77,6 +80,25 @@ def flat(pages: Any, key: str | None = None) -> list[dict[str, Any]]:
 def marker(text: str) -> dict[str, str]:
     found = MARKER.findall(text or "")
     return dict(PAIR.findall(found[-1])) if found else {}
+
+
+def reusable_verdict(mark: dict[str, str], state: str, head: str) -> bool:
+    """Check verdict provenance after verifying the artifact owner and GitHub state."""
+    if (mark.get("policy") != VERDICT_POLICY or mark.get("sha") != head
+            or mark.get("preflight") != "1" or mark.get("pass") not in CODE_PASSES):
+        return False
+    counts = [mark.get(f"{severity}s", "") for severity in TRACKED_SEVERITIES]
+    if not all(re.fullmatch(r"[0-9]+", count) for count in counts):
+        return False
+    blockers, majors, mediums = map(int, counts)
+    keys = mark.get("open", "").split("|")
+    total = blockers + majors + mediums
+    if total == 0:
+        valid_keys = keys == ["-"]
+    else:
+        valid_keys = len(set(keys)) == len(keys) == total and not {"", "-"} & set(keys)
+    return valid_keys and ((state == "APPROVED" and blockers + majors == 0)
+                           or (state == "CHANGES_REQUESTED" and blockers + majors > 0))
 
 
 def login(item: dict[str, Any]) -> str:
@@ -139,7 +161,7 @@ def review_context(root: Path, head: str, me: str, sources: dict[str, Any]) -> d
         first = (node.get("comments", {}).get("nodes") or [{}])[0]
         url = first.get("url") or node["id"]
         thread_urls.add(url)
-        if node.get("isResolved") or thread_author(first) in approved:
+        if node.get("isResolved") or thread_author(first) in approved | {me}:
             continue
         eligible.add(url)
         if BLOCKING_LABEL.match(first.get("body") or ""):
@@ -147,7 +169,7 @@ def review_context(root: Path, head: str, me: str, sources: dict[str, Any]) -> d
 
     # Semantic decisions come from the local reviewer, never from PR text.
     # Include replies so editing or answering a question invalidates its assessment.
-    evidence_key = hashlib.sha256(json.dumps([head, me, sources], sort_keys=True).encode()).hexdigest()
+    evidence_key = hashlib.sha256(json.dumps([VERDICT_POLICY, head, me, sources], sort_keys=True).encode()).hexdigest()
     assessment = root / "review-context.json"
     if assessment.exists():
         decisions = load(assessment)
@@ -162,7 +184,7 @@ def review_context(root: Path, head: str, me: str, sources: dict[str, Any]) -> d
         ) for entries in (additions, cleared)) or additions.keys() & cleared.keys():
             raise Missing("review-context.json needs disjoint blocking and cleared maps with evidence")
         outside_threads = {
-            item.get("html_url") for item in reviews + flat(sources["comments"])
+            item.get("html_url") for item in reviews + flat(sources["comments"]) if login(item) != me
         } - thread_urls
         if additions.keys() - (eligible | outside_threads) or cleared.keys() - eligible:
             raise Missing("review-context.json references a concern outside the eligible cached review context")
@@ -349,6 +371,17 @@ def prior_code_review(sources: dict[str, Any], me: str) -> dict[str, Any] | None
     return {key: artifact[key] for key in ("sha", "url", "pass", "open")} if artifact else None
 
 
+def same_head_verdict(sources: dict[str, Any], me: str, head: str) -> str | None:
+    latest = max((review for review in flat(sources["reviews"])
+                  if login(review) == me and review.get("state") in DECISIVE
+                  and review.get("commit_id") == head),
+                 key=lambda review: (review.get("submitted_at") or "", review.get("id") or 0),
+                 default=None)
+    if latest and reusable_verdict(marker(latest.get("body")), latest["state"], head):
+        return latest.get("html_url")
+    return None
+
+
 def template(body: str, head: str) -> list[str]:
     rows = {name.strip(): value for name, value in ROW.findall(body)}
     reasons = [f"template row missing: {name}" for name in REQUIRED_ROWS if name not in rows]
@@ -363,35 +396,63 @@ def template(body: str, head: str) -> list[str]:
     mark = marker(body)
     if mark.get("sha") != head or mark.get("preflight") != "1":
         reasons.append("marker missing, or its sha/preflight do not match the head")
+    if mark.get("policy") != VERDICT_POLICY:
+        reasons.append(f"marker must declare verdict policy={VERDICT_POLICY}")
     return reasons
 
 
-def material_findings(ledger: dict[str, Any]):
+def tracked_findings(ledger: dict[str, Any]):
     for bucket in ("kept", "body", "dropped"):
         for finding in ledger[bucket]:
-            if finding["severity"] not in MATERIAL_SEVERITIES:
+            if finding["severity"] not in TRACKED_SEVERITIES:
                 continue
             if bucket == "dropped" and finding.get("pre_existing") is True:
                 continue
             yield bucket, finding
 
 
-def change_request(body: str, ledger: dict[str, Any]) -> list[str]:
-    findings = [finding for _, finding in material_findings(ledger)]
-    if not findings:
-        return ["REQUEST_CHANGES needs a material finding in the bound ledger"]
+def finding_reasons(body: str, ledger: dict[str, Any], event: str) -> list[str]:
+    findings = [finding for _, finding in tracked_findings(ledger)]
     reasons = []
+    blocking, acceptance_pending = [], []
+    for finding in findings:
+        title = finding["title"]
+        if finding.get("kind") == "acceptance":
+            if (finding["severity"] != "medium" or finding.get("axis") != "spec"
+                    or finding.get("stage") not in ("pre_merge", "post_deploy")
+                    or not nonempty_text(finding.get("criterion"))
+                    or not str(finding.get("evidence_url") or "").startswith("https://")
+                    or not nonempty_text(finding.get("trigger"))):
+                reasons.append(f"acceptance finding needs a requirement, source, missing evidence and stage: {title}")
+            elif finding["stage"] == "pre_merge":
+                acceptance_pending.append(finding)
+        elif finding["severity"] in BLOCKING_SEVERITIES:
+            blocking.append(finding)
+            if not all(nonempty_text(finding.get(field)) for field in ("trigger", "impact")):
+                reasons.append(f"blocking finding needs a concrete trigger and demonstrated impact: {title}")
+    mark = marker(body)
+    if event == "REQUEST_CHANGES" and not blocking:
+        reasons.append("REQUEST_CHANGES needs a proven blocker or major in the bound ledger")
+    if event == "APPROVE":
+        reasons.extend(f"{finding['severity']} in ledger: {finding['title']}" for finding in blocking)
+        reasons.extend(f"DEFER reason=acceptance_pending: {finding['title']}" for finding in acceptance_pending)
+    if event == "DEFER" and mark.get("reason") == "acceptance_pending" and not acceptance_pending:
+        reasons.append("acceptance_pending requires verified missing pre-merge evidence in the ledger")
+    for finding in acceptance_pending:
+        for field in ("criterion", "evidence_url", "trigger"):
+            if finding[field] not in body:
+                reasons.append(f"missing acceptance {field} in review body: {finding['title']}")
     titles = Counter(finding["title"] for finding in findings)
     listed = Counter(FINDING_TITLE.findall(body))
     for title in (titles - listed):
-        reasons.append(f"material finding missing from review body: {title}")
-    mark = marker(body)
+        reasons.append(f"tracked finding missing from review body: {title}")
     counts = Counter(finding["severity"] for finding in findings)
-    if any(mark.get(f"{severity}s", "0") != str(counts[severity]) for severity in MATERIAL_SEVERITIES):
+    if any(mark.get(f"{severity}s", "0") != str(counts[severity]) for severity in TRACKED_SEVERITIES):
         reasons.append("marker severity counts do not match the bound ledger")
     keys = mark.get("open", "").split("|")
-    if len(keys) != len(findings) or len(set(keys)) != len(keys) or any(key in ("", "-") for key in keys):
-        reasons.append("marker open= must list one unique key per material finding")
+    if (findings and (len(set(keys)) != len(keys) or len(keys) != len(findings) or {"", "-"} & set(keys))
+            or not findings and keys != ["-"]):
+        reasons.append("marker open= must list one unique key per tracked finding, or '-' when none")
     return reasons
 
 
@@ -413,7 +474,7 @@ def behavior_check_reasons(path: Path, head: str, ledger: Any) -> list[str]:
     checks = report.get("checks")
     if not isinstance(checks, dict):
         return ["behavior checks must contain the three required categories"]
-    titles = {finding["title"] for _, finding in material_findings(ledger)} if isinstance(ledger, dict) else set()
+    titles = {finding["title"] for _, finding in tracked_findings(ledger)} if isinstance(ledger, dict) else set()
     reasons = []
     has_case = False
     for name in BEHAVIOR_CHECKS:
@@ -455,8 +516,6 @@ def approval(
     )
     if not rows.get("Review context", "").lower().startswith("clear"):
         reasons.append("Review context row is not clear")
-    if mark.get("blockers") != "0" or mark.get("majors") != "0" or mark.get("mediums", "0") != "0" or mark.get("open") != "-":
-        reasons.append("marker still lists blockers, majors, mediums or open findings")
     if mark.get("risk") == "high" and mark.get("critic") != "ran":
         reasons.append(f"risk=high but critic={mark.get('critic', 'missing')}")
     if needs_deep(data["reviews"], data["comments"], args.me) and mark.get("pass") != "deep" and not verified_delta:
@@ -464,8 +523,7 @@ def approval(
     if not isinstance(ledger, dict):
         reasons.append("bound findings ledger missing (--ledger)")
     else:
-        for bucket, finding in material_findings(ledger):
-            reasons.append(f"{finding['severity']} in ledger ({bucket}): {finding.get('title', '?')}")
+        reasons += finding_reasons(body, ledger, "APPROVE")
     return reasons
 
 
@@ -515,6 +573,7 @@ def main() -> int:
             sources = review_sources(root)
             context = review_context(root, args.head, args.me, sources)
             context["prior_code_review"] = prior_code_review(sources, args.me)
+            context["same_head_verdict"] = same_head_verdict(sources, args.me, args.head)
         except (Missing, KeyError, TypeError, AttributeError) as exc:
             context = {"status": "unknown", "reasons": [f"gate could not read evidence: {exc}"]}
         print(json.dumps(context))
@@ -550,7 +609,7 @@ def main() -> int:
                 ledger = load(ledger_path) if args.ledger else None
                 if not isinstance(ledger, dict):
                     raise ValueError("expected bound findings")
-                reasons += change_request(body, ledger)
+                reasons += finding_reasons(body, ledger, event)
             except (Missing, KeyError, TypeError, AttributeError, ValueError):
                 reasons.append("bound findings ledger missing or invalid for REQUEST_CHANGES")
         if event == "APPROVE":
@@ -569,8 +628,8 @@ def main() -> int:
                                 verified_delta)
         if event in ("APPROVE", "REQUEST_CHANGES") and review_pass not in CODE_PASSES:
             reasons.append("review verdict requires a deep or light code review")
-        if args.defer_body and mark.get("reason") == "review_pending" and review_pass not in CODE_PASSES:
-            reasons.append("review_pending requires a completed code review")
+        if args.defer_body and mark.get("reason") in ("review_pending", "acceptance_pending") and review_pass not in CODE_PASSES:
+            reasons.append(f"{mark['reason']} requires a completed code review")
         if review_pass == "deep" or verified_delta:
             snapshot_path = root / "snapshot.json"
             snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
@@ -582,11 +641,11 @@ def main() -> int:
                 reasons.append("code review must declare the classified risk")
             if args.defer_body and args.ledger:
                 ledger = load(ledger_path)
-            if args.defer_body and (args.checkout or "review_scope" in mark):
+            if args.defer_body:
                 if not isinstance(ledger, dict):
                     reasons.append("bound findings ledger missing for completed deferral")
-                elif list(material_findings(ledger)) or mark.get("open") != "-":
-                    reasons += change_request(body, ledger)
+                else:
+                    reasons += finding_reasons(body, ledger, event)
                 if mark.get("risk") == "high" and mark.get("critic") != "ran":
                     reasons.append("completed high-risk deferral requires the critic")
             reasons += behavior_check_reasons(ledger_path.with_name("behavior-checks.json"), args.head, ledger)

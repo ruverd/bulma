@@ -196,11 +196,13 @@ ok bind-wrapper
 # Required acceptance evidence has a source, not a fabricated code location.
 cat >"$TMP/acceptance.json" <<'EOF'
 [{"severity":"medium","axis":"spec","kind":"acceptance",
-  "criterion":"Record three mutation-red runs in the PR body",
+  "stage":"pre_merge","criterion":"Record three mutation-red runs in the PR body",
+  "trigger":"No mutation-red runs are attached to this head.",
+  "impact":"The mandatory mutation check is unverified.",
   "evidence_url":"https://example.com/ticket/123","title":"Missing mutation results"}]
 EOF
 [[ "$(status "$TMP/acceptance-bound.json" python3 "$BIND" --patch "$TMP/sample.diff" --findings "$TMP/acceptance.json")" == 3 ]] \
-  || fail "bind: acceptance medium must survive as a blocking body finding"
+  || fail "bind: acceptance medium must survive as a body finding"
 assert_json "$TMP/acceptance-bound.json" "len(d['body']) == 1 and d['kept'] == [] and d['dropped'] == []"
 python3 - "$TMP/acceptance.json" <<'PY'
 import json, sys
@@ -255,22 +257,57 @@ body = f"""## Approved: o/r#1
 | Review context | clear |
 | Coverage | 3 of 3 changed files |
 
-<!-- bulma-review: v=1 {marker} sha={head} preflight=1 -->
+<!-- bulma-review: v=1 {marker} sha={head} preflight=1 policy=2 -->
 """
 json.dump({"commit_id": head, "event": event, "body": body, "comments": []}, open(path, "w"))
 PY
 }
 
 write_change_request() {
-  write_payload REQUEST_CHANGES "${1:-pass=deep risk=low critic=skip} blockers=0 majors=0 mediums=1 reason=- open=acceptance:mutation-results"
-  cp "$TMP/acceptance-bound.json" "$EV/bound.json"
-  python3 - "$EV/payload.json" <<'PY'
+  local severity=${2:-major} counts="blockers=0 majors=1"
+  [[ "$severity" != blocker ]] || counts="blockers=1 majors=0"
+  write_payload REQUEST_CHANGES "${1:-pass=deep risk=low critic=skip} $counts mediums=0 reason=- open=src/a.ts:2:repeat-write"
+  python3 - "$EV/bound.json" "$EV/payload.json" "$severity" <<'PY'
 import json, sys
-path = sys.argv[1]
-payload = json.load(open(path))
-payload["body"] += "\n### ⚠️ Mediums\n1. **Missing mutation results**. Record the required CI evidence.\n"
-json.dump(payload, open(path, "w"))
+ledger_path, payload_path, severity = sys.argv[1:]
+finding = {"severity": severity, "title": "Retry repeats the write",
+           "trigger": "Retry a write after an acknowledged timeout.",
+           "impact": "The first and second attempts both persist."}
+json.dump({"kept": [finding], "body": [], "dropped": []}, open(ledger_path, "w"))
+payload = json.load(open(payload_path))
+payload["body"] += "\n1. **Retry repeats the write**. Keep the original result.\n"
+json.dump(payload, open(payload_path, "w"))
 PY
+}
+
+write_acceptance() {
+  local event=$1 stage=$2 reason=${3:--}
+  write_payload "$event" "pass=deep risk=low critic=skip blockers=0 majors=0 mediums=1 reason=$reason open=acceptance:mutation-results"
+  python3 - "$EV/bound.json" "$EV/payload.json" "$TMP/acceptance-bound.json" "$stage" <<'PY'
+import json, sys
+ledger_path, payload_path, source, stage = sys.argv[1:]
+ledger = json.load(open(source))
+finding = ledger["body"][0]
+finding["stage"] = stage
+json.dump(ledger, open(ledger_path, "w"))
+payload = json.load(open(payload_path))
+payload["body"] += (
+    f"\n### Mediums\n1. **{finding['title']}**. {finding['criterion']}. "
+    f"{finding['trigger']} [Requirement]({finding['evidence_url']}).\n"
+)
+json.dump(payload, open(payload_path, "w"))
+PY
+}
+
+defer_gate() {
+  python3 - "$EV/payload.json" "$EV/defer.md" <<'PY'
+import json, sys
+from pathlib import Path
+payload = json.loads(Path(sys.argv[1]).read_text())
+Path(sys.argv[2]).write_text(payload["body"].replace("## Approved:", "## ⏸️ Deferred:"))
+PY
+  status "$TMP/gate.out" python3 "$GATE" --dir "$EV" --defer-body "$EV/defer.md" --me review-bot \
+    --head "$HEAD" --ledger "$EV/bound.json"
 }
 
 gate() {
@@ -287,50 +324,79 @@ CLEAN="pass=deep blockers=0 majors=0 reason=- open=- risk=low critic=skip"
 reset_evidence; write_payload APPROVE "$CLEAN"
 [[ "$(gate)" == 0 ]] || fail "gate: clean approve must pass ($(cat "$TMP/gate.out"))"
 
-# Green CI cannot erase a medium, even if marker counts or placement are wrong.
-for bucket in kept body dropped; do
-  reset_evidence; write_payload APPROVE "$CLEAN"
-  python3 - "$EV/bound.json" "$TMP/acceptance-bound.json" "$bucket" <<'PY'
-import json, sys
-path, source, bucket = sys.argv[1:]
-ledger = {name: [] for name in ('kept', 'body', 'dropped')}
-ledger[bucket] = json.load(open(source))['body']
-json.dump(ledger, open(path, 'w'))
-PY
-  blocked_with "medium in ledger ($bucket)" || fail "gate: green CI must not hide medium in $bucket"
-done
-write_change_request
-[[ "$(gate)" == 0 ]] || fail "gate: acceptance medium must allow REQUEST_CHANGES"
+reset_evidence; write_acceptance APPROVE post_deploy
+[[ "$(gate)" == 0 ]] || fail "gate: post-deploy Medium must allow APPROVE ($(cat "$TMP/gate.out"))"
+reset_evidence; write_acceptance APPROVE pre_merge
+blocked_with 'DEFER reason=acceptance_pending' || fail "gate: missing required pre-merge evidence must defer"
+reset_evidence; write_acceptance DEFER pre_merge acceptance_pending
+[[ "$(defer_gate)" == 0 ]] || fail "gate: pre-merge Medium must allow DEFER ($(cat "$TMP/gate.out"))"
+reset_evidence; write_acceptance DEFER post_deploy acceptance_pending
+[[ "$(defer_gate)" == 1 ]] || fail "gate: post-deploy Medium cannot induce acceptance_pending"
+reset_evidence; write_acceptance APPROVE unknown
+blocked_with 'acceptance finding needs a requirement, source, missing evidence and stage' \
+  || fail "gate: acceptance stage must be verified, including carried legacy findings"
+reset_evidence; write_acceptance REQUEST_CHANGES pre_merge
+blocked_with 'REQUEST_CHANGES needs a proven blocker or major' \
+  || fail "gate: Medium-only must not authorize REQUEST_CHANGES"
 
-python3 - "$EV/bound.json" <<'PY'
+for severity in major blocker; do
+  reset_evidence; write_change_request 'pass=deep risk=low critic=skip' "$severity"
+  [[ "$(gate)" == 0 ]] || fail "gate: proven $severity must authorize REQUEST_CHANGES ($(cat "$TMP/gate.out"))"
+  python3 - "$EV/bound.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 ledger = json.load(open(path))
-ledger["kept"].append({"severity": "blocker", "title": "Retry repeats write"})
+del ledger["kept"][0]["impact"]
 json.dump(ledger, open(path, "w"))
 PY
-blocked_with 'material finding missing from review body: Retry repeats write' \
-  || fail "gate: a partial change request must not discard a bound finding"
+  blocked_with 'blocking finding needs a concrete trigger and demonstrated impact' \
+    || fail "gate: $severity needs demonstrated impact"
+done
+
+reset_evidence; write_acceptance APPROVE post_deploy
 python3 - "$EV/payload.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 payload = json.load(open(path))
-payload["body"] = payload["body"].replace("blockers=0", "blockers=1")
-payload["body"] = payload["body"].replace("open=acceptance:mutation-results",
-                                          "open=acceptance:mutation-results|src/a.ts:2:repeat-write")
-payload["body"] += "\n### 🛑 Blockers\n1. **Retry repeats write**. Keep the original result.\n"
+payload["body"] = payload["body"].split("### Mediums")[0]
 json.dump(payload, open(path, "w"))
 PY
-[[ "$(gate)" == 0 ]] || fail "gate: complete body-only change request must publish atomically"
-ok gate-consolidates-material-findings
-
+blocked_with 'tracked finding missing from review body' || fail "gate: approval omitted a Medium finding"
 reset_evidence; write_payload APPROVE "pass=deep blockers=0 majors=0 mediums=1 reason=- open=- risk=low critic=skip"
-blocked_with 'marker still lists' || fail "gate: medium marker must block even without ledger finding"
-
-reset_evidence; write_payload APPROVE "pass=deep blockers=0 majors=0 mediums=0 reason=- open=- risk=low critic=skip"
+blocked_with 'severity counts do not match' || fail "gate: marker must agree with ledger"
+reset_evidence; write_payload APPROVE "$CLEAN"
 echo '{"kept":[{"severity":"nit","title":"Optional validation evidence"}],"body":[],"dropped":[]}' >"$EV/bound.json"
 [[ "$(gate)" == 0 ]] || fail "gate: optional evidence nit must allow APPROVE"
 ok gate-medium-and-nit
+
+python3 - "$GATE" "$HEAD" <<'PY'
+import runpy
+import sys
+
+gate_path, head = sys.argv[1:]
+gate = runpy.run_path(gate_path)
+review = {
+    "user": {"login": "review-bot"}, "state": "CHANGES_REQUESTED",
+    "html_url": "https://example.com/review", "commit_id": head, "id": 1,
+    "body": (f"<!-- bulma-review: v=1 pass=deep sha={head} preflight=1 "
+             "blockers=0 majors=0 mediums=1 open=acceptance:missing-proof -->"),
+}
+sources = {"reviews": [[review]], "comments": [[]]}
+reuse = gate["same_head_verdict"]
+assert reuse(sources, "review-bot", head) is None
+assert gate["prior_code_review"](sources, "review-bot")["open"] == "acceptance:missing-proof"
+review["body"] = review["body"].replace("preflight=1", "preflight=1 policy=2")
+assert reuse(sources, "review-bot", head) is None
+review["state"] = "APPROVED"
+assert reuse(sources, "review-bot", head) == review["html_url"]
+review["state"] = "CHANGES_REQUESTED"
+review["body"] = review["body"].replace("majors=0 mediums=1", "majors=1 mediums=0").replace(
+    "acceptance:missing-proof", "src/a.ts:2:retry")
+assert reuse(sources, "review-bot", head) == review["html_url"]
+sources["reviews"][0].append({**review, "id": 2, "state": "DISMISSED"})
+assert reuse(sources, "review-bot", head) is None
+PY
+ok gate-versioned-same-head-verdict
 
 reset_evidence; write_payload APPROVE "$CLEAN"
 cat >"$EV/reviews.json" <<EOF
@@ -420,14 +486,19 @@ EOF
 context_and_gate 4 "active change request with Low thread and later comment"
 grep -q 'open change request from alice' "$TMP/gate.out" || fail "gate: formal change request lost"
 
-for severity in Medium Major High Critical Blocker Blocking; do
+for severity in Major High Critical Blocker Blocking; do
   reset_evidence; write_payload APPROVE "$CLEAN"
   write_thread "**[$severity]** Retry drops the update after a timeout"
   context_and_gate 4 "$severity thread"
   grep -q 'blocking review concern: u1' "$TMP/gate.out" || fail "gate: missing concern link"
 done
-write_thread '[Medium] Retry drops the update' alice true
-context_and_gate 0 "resolved Medium thread"
+reset_evidence; write_payload APPROVE "$CLEAN"
+write_thread '[Medium] Document the retry behavior'
+context_and_gate 0 "open Medium thread"
+write_thread '[Major] Retry drops the update' review-bot
+context_and_gate 0 "own prior thread belongs to carry-forward"
+write_thread '[Major] Retry drops the update' alice true
+context_and_gate 0 "resolved Major thread"
 
 reset_evidence; write_payload APPROVE "$CLEAN"
 write_thread 'What preserves existing tenant data if this migration is rolled back?'
@@ -440,8 +511,8 @@ write_assessment blocking u1 "Rollback still drops the source column before copy
 context_and_gate 4 "blocking question after refreshed assessment"
 
 reset_evidence; write_payload APPROVE "$CLEAN"
-write_thread '[Medium] Retry drops the update after a timeout'
-[[ "$(context)" == 4 ]] || fail "Medium must block before resolution is verified"
+write_thread '[Major] Retry drops the update after a timeout'
+[[ "$(context)" == 4 ]] || fail "Major must block before resolution is verified"
 write_assessment cleared u1 "Pinned head preserves the update, confirmed by the retry regression test"
 context_and_gate 0 "independently verified clearance"
 cat >"$EV/reviews.json" <<EOF
@@ -452,18 +523,18 @@ write_assessment cleared u1 "Pinned head preserves the update, confirmed by the 
 context_and_gate 4 "thread clearance cannot override formal change request"
 
 reset_evidence; write_payload APPROVE "$CLEAN"
-write_thread '[Medium] Retry drops the update after a timeout'
+write_thread '[Major] Retry drops the update after a timeout'
 cat >"$EV/reviews.json" <<EOF
 [[{"id":8,"user":{"login":"alice","type":"User"},"state":"APPROVED","submitted_at":"2026-10-19T10:00:00Z","commit_id":"$HEAD"}]]
 EOF
-context_and_gate 0 "current-head approver's own Medium thread"
-write_thread '[Medium] Retry drops the update after a timeout' bob
+context_and_gate 0 "current-head approver's own Major thread"
+write_thread '[Major] Retry drops the update after a timeout' bob
 context_and_gate 4 "current-head approval cannot clear another reviewer's thread"
-write_thread '[Medium] Retry drops the update after a timeout'
+write_thread '[Major] Retry drops the update after a timeout'
 cat >"$EV/reviews.json" <<'EOF'
 [[{"id":8,"user":{"login":"alice","type":"User"},"state":"APPROVED","submitted_at":"2026-10-19T10:00:00Z","commit_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]]
 EOF
-context_and_gate 4 "older approval cannot clear a Medium thread"
+context_and_gate 4 "older approval cannot clear a Major thread"
 ok shared-review-context
 
 reset_evidence; write_payload APPROVE "$CLEAN"
@@ -586,7 +657,7 @@ blocked_with 'event COMMENT is not a verdict' || fail "gate: a COMMENT review is
 
 reset_evidence; write_payload APPROVE "$CLEAN"
 echo '{"kept":[],"body":[{"severity":"blocker","title":"caller breaks"}],"dropped":[]}' >"$EV/bound.json"
-blocked_with 'blocker in ledger (body)' || fail "gate: body blocker must block"
+blocked_with 'blocker in ledger' || fail "gate: body blocker must block"
 
 reset_evidence; write_payload APPROVE "pass=deep blockers=0 majors=0 reason=- open=- risk=high critic=failed"
 blocked_with 'risk=high but critic=failed' || fail "gate: failed critic must block"
@@ -615,8 +686,8 @@ case = {
     "outcome": "match",
 }
 if event == "REQUEST_CHANGES":
-    case.update(outcome="finding", finding_title="Missing mutation results",
-                observed="The required mutation check gives no result for the retry.")
+    case.update(outcome="finding", finding_title="Retry repeats the write",
+                observed="Two attempts persist after a retry.")
 checks = {
     "transitions": {"cases": [case]},
     "overlap": {"not_applicable": "The changed reader handles exactly one stored record."},
@@ -632,7 +703,7 @@ PY
   mv "$TMP/no-line-checks.json" "$EV/behavior-checks.json"
   blocked_with 'behavior check lacks a complete pinned case' || fail "gate: $event accepted unpinned evidence"
   if [[ "$event" == REQUEST_CHANGES ]]; then
-    sed 's/src\/write.ts"/src\/write.ts:15"/g; s/Missing mutation results/Missing second finding/g' \
+    sed 's/src\/write.ts"/src\/write.ts:15"/g; s/Retry repeats the write/Missing second finding/g' \
       "$EV/behavior-checks.json" >"$TMP/incomplete-ledger.json"
     mv "$TMP/incomplete-ledger.json" "$EV/behavior-checks.json"
     blocked_with 'behavior check finding missing from bound ledger' || fail "gate: accepted a dropped case finding"
@@ -891,7 +962,7 @@ assert 'disputes the finding' in fetch
 assert 'Review focus' in publish and 'Human focus' not in publish and 'Nothing to fix.' in publish
 assert 'Not verified' in publish and 'Never hand the merge to a person' in (root / 'references/VOICE.md').read_text()
 assert 'DEFER `reason=uncertainty`' not in verdict and 'DEFER `reason=coverage`' not in verdict
-assert '**Three verdicts only: APPROVE, REQUEST_CHANGES, DEFER.**' in verdict and 'Nits ride' in verdict
+assert '**Three verdicts only: APPROVE, REQUEST_CHANGES, DEFER.**' in verdict and 'reason=acceptance_pending' in verdict
 assert '## 💬 Reviewed, no blockers' not in publish and 'bot_quorum' not in verdict
 assert 'unlikely conditions' in review
 PY

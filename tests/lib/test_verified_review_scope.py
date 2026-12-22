@@ -86,7 +86,7 @@ class VerifiedScopeTest(unittest.TestCase):
         marker = " ".join(f"{key}={value}" for key, value in scope.items())
         body = (f"| Reviewed head | {self.head} |\n| CI | green |\n| Review context | clear |\n| Coverage | verified |\n"
                 f"<!-- bulma-review: v=1 {marker} sha={self.head} blockers=0 majors=0 "
-                "mediums=0 open=- critic=skip preflight=1 -->")
+                "mediums=0 open=- critic=skip preflight=1 policy=2 -->")
         self.write("payload.json", {"event": "APPROVE", "commit_id": self.head, "body": body})
         return self.run_script("gate.py", "--head", self.head, "--me", AUTHOR, "--checkout", str(self.repo),
                                "--ledger", str(self.evidence / "bound.json"), "--payload", str(self.evidence / "payload.json"))

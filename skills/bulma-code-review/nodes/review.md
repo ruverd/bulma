@@ -68,10 +68,10 @@ Map each `AC.md` bullet to code in the diff. Rewrite `AC.md` as:
 
 `missing` mandatory acceptance evidence: **medium**, `axis: spec`. Quote the
 criterion, link its source, and check the PR body, attachments and replies for
-results or an accepted waiver. Required mutation-red runs are separate from
-normal green CI. Do not leave this only under Not verified or DEFER for review
-context. Optional evidence is a nit; with no blocking findings and other gates
-clear, APPROVE.
+results or an accepted waiver. Record the required stage. Verified missing
+pre-merge evidence yields DEFER when there is no proven Blocker/Major. A
+post-deploy validation remains due after deployment. Optional evidence is a
+nit. Required mutation-red results are separate from normal green CI.
 Other missing behaviour or behaviour added beyond the ticket that changes existing flows:
 finding, `axis: spec`, severity from verdict §6. Wording mismatches are nits — silent.
 `AC.md` of `none` → skip this phase as the table above.
@@ -353,7 +353,9 @@ No new reading in this phase. Every surviving finding must carry all of:
 }
 ```
 
-For a medium acceptance-evidence finding with no code line, use `kind: acceptance`, `criterion` (the exact requirement) and `evidence_url` (its source), plus the trigger, impact and fix above. The binder keeps it in `body` without a fake `path:line`. Recheck required evidence on each head.
+For a medium acceptance-evidence finding with no code line, use `kind: acceptance`, `criterion` (the exact requirement) and `evidence_url` (its source), plus the trigger (what result is missing), impact and fix above. Set
+`stage: pre_merge` only when the requirement is explicitly due before merge,
+or `stage: post_deploy` for validation due after deployment. The binder keeps it in `body` without a fake `path:line`. Recheck required evidence on each head.
 
 `instances` is optional. When the same defect appears in more than one place
 (the same unchecked null, the same missing guard on sibling handlers), file

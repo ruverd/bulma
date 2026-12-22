@@ -35,7 +35,7 @@ Skill: [`../../skills/bulma-code-review`](../../skills/bulma-code-review).
 7. Read reviews, unresolved threads and comments, including AI QA, before
    pass selection and publication. An open change request still gets a code
    review. Defer a clean review for an active change request or an applicable
-   Medium-or-higher finding or evidence-backed approval blocker. Low findings
+   Major-or-higher finding or evidence-backed approval blocker. Medium and Low findings
    and optional suggestions can be linked as context. A current-head approval
    covers the reviewer's own threads. Leave other reviewers' threads and
    reviews untouched.
@@ -61,7 +61,7 @@ the review continues and the artifact says so. It does not defer on its own.
 | Last artifact on this SHA | Pass |
 |---|---|
 | none | deep |
-| already reviewed this SHA | skip |
+| verified verdict under the current policy on this SHA, with unchanged evidence and gates | skip |
 | new commits after a deep/light | light (incremental + carry-forward) |
 | prior DEFER `pass=none`, gate gone | deep |
 
@@ -69,15 +69,16 @@ the review continues and the artifact says so. It does not defer on its own.
 
 | Findings | Verdict |
 |---|---|
-| ≥1 blocker or major | `REQUEST_CHANGES` |
-| clean or nits only, full coverage, CI green | `APPROVE` |
+| ≥1 blocker or major with demonstrated impact | `REQUEST_CHANGES` |
+| Missing explicitly required pre-merge evidence, with no blocker or major | `DEFER` (`acceptance_pending`) |
+| At most Medium/Low findings, full coverage, all approval gates pass | `APPROVE` with findings |
 | clean, another reviewer's active change request or blocking concern | `DEFER` |
 | clean, another reviewer's change request was dismissed | `APPROVE` (dismissed is closed) |
 | CI red/pending/unreadable, draft, merge conflict | `DEFER` |
 | incomplete coverage, critic failed, head moved | nothing posted; reported in chat |
 
 There is no `COMMENT` verdict ("Reviewed, no blockers").
-| facts outside the repo | Not verified section; no verdict effect |
+Post-deploy validation remains required at deployment.
 
 ## Never
 
