@@ -3,8 +3,8 @@
 defect surfaces elsewhere but cause_path:cause_line sits in the patch.
 
 Exit 3 when a blocker, major or medium ends up in `body`, or in `dropped` without
-`pre_existing: true`. Those findings still block APPROVE; the exit code keeps a
-placement miss from silently erasing them.
+`pre_existing: true`. The exit code reports placement, while gate.py applies
+the verdict policy to the complete ledger.
 """
 from __future__ import annotations
 
@@ -127,12 +127,12 @@ def bind(
     return {"kept": kept, "body": body, "dropped": dropped}
 
 
-def blocking(result: dict[str, list[dict[str, Any]]]) -> bool:
-    serious = ("blocker", "major", "medium")
-    if any(f.get("severity") in serious for f in result["body"]):
+def needs_body_review(result: dict[str, list[dict[str, Any]]]) -> bool:
+    tracked = ("blocker", "major", "medium")
+    if any(f.get("severity") in tracked for f in result["body"]):
         return True
     return any(
-        f.get("severity") in serious and f.get("pre_existing") is not True
+        f.get("severity") in tracked and f.get("pre_existing") is not True
         for f in result["dropped"]
     )
 
@@ -150,7 +150,7 @@ def main() -> int:
     result = bind(findings, new_lines_by_path(patch), set(args.allow_path))
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
-    return 3 if blocking(result) else 0
+    return 3 if needs_body_review(result) else 0
 
 
 if __name__ == "__main__":

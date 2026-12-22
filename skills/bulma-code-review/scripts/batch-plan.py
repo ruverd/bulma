@@ -279,6 +279,7 @@ def verify_scope(directory, checkout, prior, archive, head, mark):
         old_mark = prior["marker"] if prior else {}
         if (not prior or prior["newer_unverified"] or not prior["body"].startswith("## ⏸️ Deferred:") or prior["sha"] != head
                 or head != snapshot["head"] or prior["open"] != "-"
+                or old_mark.get("policy") != mark.get("policy")
                 or old_mark.get("reason") not in ("ci_red", "ci_unknown", "review_pending")
                 or any(old_mark.get(key, "0") != "0" for key in ("blockers", "majors", "mediums"))
                 or not recorded_scope(checkout, base, head, old_mark)

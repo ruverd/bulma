@@ -44,16 +44,17 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
    Include `Model` only for known executing reviewer identities from `bulma-host`.
    Omit unknown/ambiguous attribution and never publish reasoning effort.
 8. **Phases run in order.** Do not start a phase before the previous one is done.
-9. **Read the room before approving.** Classify verified missing mandatory
-   acceptance evidence as medium + REQUEST_CHANGES, never a clean pending
-   review. Optional requests are nits and do not block on their own. Follow [PREFLIGHT.md](references/PREFLIGHT.md)
+9. **Read the room before approving.** Only a proven blocker or major authorizes REQUEST_CHANGES. Report Medium
+   and Low findings without blocking on severity. DEFER `reason=acceptance_pending`
+   for verified missing evidence explicitly required before merge. Post-deploy
+   validation remains a gate at deployment. Follow [PREFLIGHT.md](references/PREFLIGHT.md)
    before pass selection and again before publishing. Verdicts are APPROVE,
    REQUEST_CHANGES or DEFER only; never a COMMENT review. An open change
    request does not skip the diff: review the code and DEFER
    `reason=review_pending` when it is clean. A dismissed change request is
-   closed and never blocks. Applicable Medium-or-higher findings and
+   closed and never blocks. Applicable Major-or-higher findings and
    evidence-backed blocking questions defer a clean review as `review_pending`.
-   Open Low findings, nits and suggestions can be linked in a clear room.
+   Open Medium and Low findings, nits and suggestions can be linked in a clear room.
    An approval on this head covers the reviewer's own threads. QA `BLOCKED` (could not run) never gates. A status
    whose text starts with `FAIL` does not by itself block approval.
    Never dismiss another reviewer's review. Never post a Deferred comment
@@ -65,8 +66,8 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
     (or a carry-forward allow-path) cannot be inline. A defect this diff
     causes elsewhere carries `cause_path`/`cause_line` and lands in the
     script's `body` bucket. Exit 3 means a blocker, major or medium sits outside the
-    inline set: it still blocks APPROVE. Binding failure is not evidence that a
-    High disappeared. A finding with no `axis` must be completed before
+    inline set. Preserve it in the review and apply the verdict policy to the
+    ledger. Binding failure is not evidence that a High disappeared. A finding with no `axis` must be completed before
     publishing.
 12. **High-risk critic.** When `scripts/classify-risk.py` prints `high`, spawn
     the critic before verdict. The critic walks contracts, integration/state,
@@ -192,5 +193,5 @@ with those files:
 
 The caller runs the gate before its own APPROVE. A nonempty sensitive-path list
 does not block the caller. A caller that cannot run the gate does not approve;
-it posts REQUEST_CHANGES for a blocker/major/medium or DEFERs. It does not
+it posts REQUEST_CHANGES for a proven blocker or major, or DEFERs. It does not
 post a Deferred comment for an access or tooling error.

@@ -39,8 +39,8 @@ Never treat the first 50/100 threads, or the first comment alone, as complete.
 
 - An active `CHANGES_REQUESTED` blocks APPROVE independently of any
   thread assessment. A later `COMMENTED` review does not withdraw it.
-- For an open thread, look for an applicable Medium or higher finding, or
-  concrete evidence of a blocking concern. Low findings, nits, optional
+- For an open thread, look for an applicable Major or higher finding, or
+  concrete evidence of a blocking concern. Medium and Low findings, nits, optional
   suggestions and questions without a concrete approval impact can be
   linked as context while the room stays clear.
 - A latest decisive `APPROVED` on this head covers that reviewer's own
@@ -69,10 +69,11 @@ python3 scripts/gate.py --context-only --dir "$REVIEW_DIR" --head "$HEAD_SHA" --
 
 The result includes `status`, `reasons` and an `evidence_key` tied to the
 reviewed SHA, reviewer and cached conversation. For open threads, the script
-recognizes explicit leading labels `[Medium]`, `[Major]`, `[High]`,
+recognizes explicit leading labels `[Major]`, `[High]`,
 `[Critical]`, `[Blocker]` and `[Blocking]` on the root comment. It assumes
 those findings still apply until the thread is resolved, the root author
-approves the head, or you verify clearance. Labels quoted in replies or later
+approves the head, or you verify clearance. Assess our own threads through
+the carry-forward ledger. Keep advisory third-party threads as context. Labels quoted in replies or later
 in prose do not set severity.
 
 When the conversation contains a blocking concern the script cannot identify
@@ -97,15 +98,18 @@ Refresh the assessment after a changed evidence key, including on the final
 preflight. A stale assessment cannot authorize an approval; recheck the
 conversation and save a current assessment or remove it if none is needed.
 
-Before treating an unanswered acceptance-evidence request as review context, apply verdict §6: a verified unmet mandatory criterion is a medium and REQUEST_CHANGES, even with green CI. Optional requests are nits and never block our verdict on their own. Do not manufacture severity from an unanswered comment alone. An independently active change request still has the gate below.
+Apply verdict §6 to unanswered evidence requests. Missing evidence explicitly
+required before merge belongs in the acceptance ledger and yields
+`reason=acceptance_pending`. Post-deploy evidence remains due at deployment.
+A formal third-party change request still gates independently of its labels.
 
 Another reviewer's open (not dismissed) change request does not skip the
 diff. Review the code. DEFER `reason=review_pending` when the diff has no
-blocker, major or medium, and link their review. Post REQUEST_CHANGES when the diff
-has a blocker, major or medium, and include that same pending note. Never a COMMENT
+proven blocker or major, and link their review. Post REQUEST_CHANGES when the diff
+has a proven blocker or major, and include that same pending note. Never a COMMENT
 review.
 Do not approve, resolve their threads, or dismiss their reviews. `--force`
-cannot bypass this. If our own proven blockers, majors or mediums already exist,
+cannot bypass this. If our own proven blockers or majors already exist,
 REQUEST_CHANGES carries the pending note in the same artifact. Never
 manufacture a code finding from review state alone. A prior DEFER with
 `reason=review_context` or `reason=review_context_unknown` skipped the diff
@@ -141,7 +145,7 @@ must not be treated as "CI unknown".
 When CI is `unverified` (rules below), review the diff anyway. The CI cell is
 `not verified (tooling)`. Do not post a Deferred comment. Copy the
 `actions.json` / `rollup.json` errors into the private job report only. A
-clean diff DEFERS `reason=ci_unknown` with that CI cell; a blocker, major or medium
+clean diff DEFERS `reason=ci_unknown` with that CI cell; a proven blocker or major
 still posts REQUEST_CHANGES with the same CI cell. `gate.py` exit 5 means that
 DEFER, never a COMMENT review. A successful empty read (no build/test run) is still
 the ordinary unknown / out-of-scope rule, not this tooling path.
@@ -297,7 +301,7 @@ Never just update the recorded SHA. If pushes prevent a stable review, post
 nothing this run and report it in chat. A base change requires a fresh full PR diff too.
 
 APPROVE requires `reviewed_sha == headRefOid`, clear room evidence, CI proven
-on that SHA, complete coverage and zero blockers/majors/mediums. A sensitive-path list
+on that SHA, complete coverage and zero blockers or majors. A sensitive-path list
 does not change that. CI `not verified (tooling)` is not proven CI.
 Any **Critical/High** in our body, inline comments, carried findings or critic
 output is a blocker/major, never an approving caveat. Reconcile the final
