@@ -17,11 +17,11 @@ a flag is on keeps its severity.
 Existing blocker/major definitions take precedence; missing evidence never downgrades a proven code defect.
 
 Quote the exact requirement and source, verify the missing result on the
-reviewed head, and record its required stage. For evidence explicitly required
-before merge, keep the Medium finding and DEFER `reason=acceptance_pending`
-when there is no proven Blocker/Major. Include the requirement, source and
-missing evidence in the body. Validation required after deployment remains due
-at that stage and allows APPROVE if all pre-merge gates pass. Close a prior
+reviewed head, and record its required stage. Keep the Medium finding and
+include the requirement, source and missing evidence in the body. For evidence
+required before merge, state the hold and what clears it in the Merge guidance
+row. Record validation due after deployment at that stage. Code approval
+leaves QA, acceptance criteria, required human approvals and merge rules in force. Close a prior
 finding when matching evidence or an accepted waiver is present. Optional
 evidence stays advisory. Establish the requirement and omission before
 classifying an evidence gap.
@@ -67,14 +67,14 @@ Apply [pass_decision.md](pass_decision.md) §Convergence on re-review.
 
 Carried findings that still reproduce (§4.2) count exactly like new ones. APPROVE
 requires zero surviving blockers and majors, new **and** carried. Publish
-Medium and Low findings with the verdict. Evidence and severity are separate
-inputs: a verified pre-merge requirement can defer even with green CI.
+Medium and Low findings with the verdict. A pending manual acceptance check
+or an explicit merge hold does not change a completed code-review verdict.
 
 **Three verdicts only: APPROVE, REQUEST_CHANGES, DEFER.** A `COMMENT` review
 ("Reviewed, no blockers") is never a verdict. REQUEST_CHANGES requires a blocker or major with demonstrated impact. APPROVE
 when findings are advisory and all approval gates pass. **DEFER is
 only for:** CI red, pending past the loop, or unreadable; draft; merge
-conflict; missing explicitly required pre-merge evidence; another reviewer's open change request or blocking review concern. A change
+conflict; another reviewer's open change request or blocking review concern. A change
 request that someone dismissed is no longer open: it does not block and does
 not DEFER, whoever dismissed it.
 
@@ -82,8 +82,7 @@ not DEFER, whoever dismissed it.
 |---|---|
 | ≥1 blocker (new or carried) | **REQUEST_CHANGES** |
 | ≥1 major (new or carried), 0 blocker | **REQUEST_CHANGES** |
-| Missing explicitly required pre-merge evidence, 0 blocker/major | **DEFER** `reason=acceptance_pending`, quote the requirement, link its source and name the missing result |
-| Medium or Low only, all pre-merge gates pass | **APPROVE**, report the findings and any post-deploy gate |
+| Medium or Low only, full coverage and review publication gates pass | **APPROVE**, report the findings and any outstanding merge or rollout requirements |
 | clean, another reviewer's active change request or a blocking review concern is open | **DEFER** `reason=review_pending`, link it. The diff was reviewed; marker keeps `pass=deep\|light` |
 | clean, another reviewer's change request was dismissed | not open. **APPROVE** when the other gates pass |
 | clean, room unknown because a read failed | **DEFER** `reason=review_context_unknown`. The read error stays in the private job report |
@@ -99,7 +98,7 @@ not DEFER, whoever dismissed it.
 | risk high, critic did not complete, no blocker/major | retry the critic once; still failed → no artifact this run, report `critic=failed` in chat |
 | prior own REQUEST_CHANGES or an older coverage, uncertainty or critic failure | require a deep pass or a [verified complete delta](pass_decision.md#complete-coverage-requested-by-the-host) with every carried finding reconciled and no blocker or major still open |
 | empty delta after my own APPROVE, all approval gates above pass | **APPROVE**, body says no code changes |
-| `gate.py` exits 1 | do not APPROVE. REQUEST_CHANGES if the ledger has a proven blocker or major; DEFER for missing required pre-merge evidence or CI red/pending; otherwise fix the payload (template, marker, deep pass) and re-run the gate. Never fall back to COMMENT. Do not dismiss my approval |
+| `gate.py` exits 1 | do not APPROVE. REQUEST_CHANGES if the ledger has a proven blocker or major; DEFER for a review gate such as red CI; otherwise fix the payload (template, marker, deep pass) and re-run the gate. Never fall back to COMMENT. Do not dismiss my approval |
 | `gate.py` exits 4 (another reviewer's open change request or blocking concern) | **DEFER** `reason=review_pending` with their links |
 | `gate.py` exits 5 (CI or evidence unreadable) | **DEFER** `reason=ci_unknown`, CI cell `not verified (tooling)`. Other lines stay in the private job report |
 | another bot already approved this head | **APPROVE** anyway. A second bot approval is still an approval |

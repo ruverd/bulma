@@ -291,6 +291,11 @@ finding = ledger["body"][0]
 finding["stage"] = stage
 json.dump(ledger, open(ledger_path, "w"))
 payload = json.load(open(payload_path))
+if stage == "pre_merge":
+    payload["body"] = payload["body"].replace(
+        "| Coverage | 3 of 3 changed files |",
+        "| Coverage | 3 of 3 changed files |\n| Merge guidance | Hold merge until the required results are recorded. |",
+    )
 payload["body"] += (
     f"\n### Mediums\n1. **{finding['title']}**. {finding['criterion']}. "
     f"{finding['trigger']} [Requirement]({finding['evidence_url']}).\n"
@@ -327,17 +332,75 @@ reset_evidence; write_payload APPROVE "$CLEAN"
 reset_evidence; write_acceptance APPROVE post_deploy
 [[ "$(gate)" == 0 ]] || fail "gate: post-deploy Medium must allow APPROVE ($(cat "$TMP/gate.out"))"
 reset_evidence; write_acceptance APPROVE pre_merge
-blocked_with 'DEFER reason=acceptance_pending' || fail "gate: missing required pre-merge evidence must defer"
+[[ "$(gate)" == 0 ]] || fail "gate: pre-merge Medium must allow APPROVE with merge guidance ($(cat "$TMP/gate.out"))"
+python3 - "$EV/payload.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+payload = json.load(open(path))
+payload["body"] = payload["body"].replace("Hold merge until", "Ready to merge once")
+json.dump(payload, open(path, "w"))
+PY
+blocked_with 'Merge guidance must start' || fail "gate: approval must state the merge hold explicitly"
 reset_evidence; write_acceptance DEFER pre_merge acceptance_pending
-[[ "$(defer_gate)" == 0 ]] || fail "gate: pre-merge Medium must allow DEFER ($(cat "$TMP/gate.out"))"
-reset_evidence; write_acceptance DEFER post_deploy acceptance_pending
-[[ "$(defer_gate)" == 1 ]] || fail "gate: post-deploy Medium cannot induce acceptance_pending"
+[[ "$(defer_gate)" == 1 ]] || fail "gate: acceptance-only deferral must exit 1"
+grep -q 'acceptance_pending is not a DEFER reason' "$TMP/gate.out" \
+  || fail "gate: acceptance-only deferral must be rejected ($(cat "$TMP/gate.out"))"
 reset_evidence; write_acceptance APPROVE unknown
 blocked_with 'acceptance finding needs a requirement, source, missing evidence and stage' \
   || fail "gate: acceptance stage must be verified, including carried legacy findings"
 reset_evidence; write_acceptance REQUEST_CHANGES pre_merge
 blocked_with 'REQUEST_CHANGES needs a proven blocker or major' \
   || fail "gate: Medium-only must not authorize REQUEST_CHANGES"
+
+# Replay the publication decision for a completed batched review: green CI,
+# three Mediums, three missing browser scenarios, and an explicit merge hold.
+reset_evidence
+write_payload APPROVE 'pass=deep risk=high critic=ran blockers=0 majors=0 mediums=3 reason=- open=acceptance:browser-scenarios|src/a.ts:2:audit-timing|src/b.ts:2:stale-link'
+python3 - "$EV" "$HEAD" <<'PY'
+import json, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+head = sys.argv[2]
+acceptance = {
+    "severity": "medium", "axis": "spec", "kind": "acceptance", "stage": "pre_merge",
+    "title": "Browser acceptance results are missing",
+    "criterion": "Confirm the three acceptance scenarios in a browser before merge",
+    "trigger": "No browser result or accepted waiver is recorded for the reviewed head.",
+    "evidence_url": "https://example.com/pull/1",
+}
+mediums = [acceptance, {"severity": "medium", "title": "Audit entry precedes admission"},
+           {"severity": "medium", "title": "Rename retains a stale link"}]
+(root / "bound.json").write_text(json.dumps({"kept": mediums[1:], "body": [acceptance], "dropped": []}))
+path = root / "payload.json"
+payload = json.loads(path.read_text())
+payload["body"] = payload["body"].replace("| Pass | deep |", "| Pass | deep, batched (8 batches) |")
+payload["body"] = payload["body"].replace(
+    "| Coverage | 3 of 3 changed files |",
+    "| Coverage | 79 of 79 files, 166 of 166 hunks |\n"
+    "| Acceptance | 0 done · 3 missing |\n"
+    "| Merge guidance | Hold merge until the browser results or an accepted waiver are recorded. |",
+)
+payload["body"] += (
+    f"\n### Mediums\n1. **{acceptance['title']}**. {acceptance['criterion']}. "
+    f"{acceptance['trigger']} [Requirement]({acceptance['evidence_url']}).\n"
+    f"2. **{mediums[1]['title']}**. Write it after admission.\n"
+    f"3. **{mediums[2]['title']}**. Clear the link on rename.\n"
+    "\n<details><summary>Nits</summary>\n\n- Check the alert wording.\n\n</details>\n"
+)
+path.write_text(json.dumps(payload))
+(root / "behavior-checks.json").write_text(json.dumps({"head": head, "checks": {
+    "transitions": {"cases": [{"input": "Admission rejects a create request", "expected": "No allowed audit",
+                               "observed": "Allowed audit already written", "evidence": ["src/a.ts:2"],
+                               "outcome": "finding", "finding_title": mediums[1]["title"]}]},
+    "overlap": {"not_applicable": "The cases do not depend on overlapping operations."},
+    "related_paths": {"cases": [{"input": "Rename through the review panel", "expected": "Link cleared",
+                                 "observed": "Stale link retained", "evidence": ["src/b.ts:2"],
+                                 "outcome": "finding", "finding_title": mediums[2]["title"]}]},
+}}))
+PY
+[[ "$(gate)" == 0 ]] || fail "gate: completed review with a browser acceptance hold must approve ($(cat "$TMP/gate.out"))"
+ok gate-completed-review-with-browser-acceptance-hold
 
 for severity in major blocker; do
   reset_evidence; write_change_request 'pass=deep risk=low critic=skip' "$severity"
@@ -568,7 +631,10 @@ json.dump({"head": head, "error": None, "runs": [
 ]}, open(path, "w"))
 PY
 blocked_with 'build/test check failure' || fail "gate: a failed check blocks even out of scope"
+write_payload DEFER 'pass=none blockers=0 majors=0 mediums=0 reason=ci_red open=-'
+[[ "$(defer_gate)" == 0 ]] || fail "gate: blocking CI must allow a pre-review deferral"
 echo '{"scope":"unknown"}' >"$EV/ci-scope.json"
+write_payload APPROVE "$CLEAN"
 python3 - "$EV/actions.json" "$HEAD" <<'PY'
 import json, sys
 path, head = sys.argv[1:]
@@ -849,6 +915,7 @@ fetch = (root / 'nodes/fetch.md').read_text()
 assert 'gh pr checks "$PR"' not in fetch and 'gh run view' in fetch
 gates = (root / 'nodes/gates.md').read_text()
 assert '| `isDraft` | DEFER, `reason=draft` |' in gates
+assert '| `ci_overall` = failure | DEFER, `reason=ci_red`' in gates
 assert 'ci_overall` = unverified' in gates and 'not a deferral' in gates
 for required in ('in_reply_to_id', 'DISMISSED',
                  'CI did not run', 'not verified (tooling)', 'reviewed_sha == headRefOid',
@@ -962,7 +1029,8 @@ assert 'disputes the finding' in fetch
 assert 'Review focus' in publish and 'Human focus' not in publish and 'Nothing to fix.' in publish
 assert 'Not verified' in publish and 'Never hand the merge to a person' in (root / 'references/VOICE.md').read_text()
 assert 'DEFER `reason=uncertainty`' not in verdict and 'DEFER `reason=coverage`' not in verdict
-assert '**Three verdicts only: APPROVE, REQUEST_CHANGES, DEFER.**' in verdict and 'reason=acceptance_pending' in verdict
+assert '**Three verdicts only: APPROVE, REQUEST_CHANGES, DEFER.**' in verdict
+assert 'reason=acceptance_pending' not in verdict and 'Merge guidance' in verdict
 assert '## 💬 Reviewed, no blockers' not in publish and 'bot_quorum' not in verdict
 assert 'unlikely conditions' in review
 PY

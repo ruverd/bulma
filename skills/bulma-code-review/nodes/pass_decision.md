@@ -24,7 +24,7 @@ these fields counts its REQUEST_CHANGES reviews
 from the review list and takes `first=` from the oldest `pass=deep` marker.
 
 `reason=` carries the DEFER reason (`ci_red`, `ci_unknown`, `draft`,
-`conflict`, `review_pending`, `review_context_unknown`, `acceptance_pending`) on every DEFER. There
+`conflict`, `review_pending`, `review_context_unknown`) on every DEFER. There
 is no COMMENT review verdict; older COMMENT markers are read as withdrawn.
 
 `pass=none` means the run stopped at a §3 gate and **read no code**. Any decision
@@ -56,7 +56,7 @@ promotion. Run a fresh deep pass under the new rules, preserving prior findings.
 | `sha == headRefOid`, COMMENTED (any reason, older runs) | **deep** — a COMMENT is not a verdict. Post one |
 | `sha == headRefOid`, DEFERRED `pass=none` `reason=ci_pending`, CI still pending | **wait_ci** — [LOOP.md](../LOOP.md). No new comment. |
 | `sha == headRefOid`, DEFERRED `pass=none` (gate), the gated condition is gone | **deep** — nothing was reviewed yet |
-| `sha == headRefOid`, DEFERRED `reason=acceptance_pending` | Recheck requirement, stage and evidence. Review again if any changed. |
+| `sha == headRefOid`, legacy DEFERRED `reason=acceptance_pending` | Run a normal code review under the current policy. Recheck the requirement, stage and evidence, and carry forward open findings. |
 | `sha == headRefOid`, DEFERRED `policy=2`, the gated condition still holds (not `ci_pending`, not `review_context`, not `review_context_unknown`) | **skip** — report the same reason in chat, post nothing |
 | `sha == headRefOid`, DEFERRED with `reason=uncertainty`, `coverage`, `critic_failed` or `head_changed` (withdrawn) | **deep** — re-review and post a code verdict |
 | `sha == headRefOid`, DEFERRED `reason=review_context` or `review_context_unknown` | **deep** — that defer skipped the diff. Review it |

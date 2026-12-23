@@ -96,6 +96,7 @@ for the shared known-only formatter and identity provenance rules.
 | Coverage | 12 of 12 changed files |
 | Findings | 1 blocker · 2 majors · 1 medium |
 | Acceptance | 1 done · 1 missing |
+| Merge guidance | Hold merge until the required mutation-red results or an accepted waiver are recorded. |
 | Review focus | `src/x.ts:30-60` seat cap rules; the rest is mechanical |
 
 ### 🛑 Blockers
@@ -160,7 +161,10 @@ blockers" is not a verdict. The table rows `Reviewed head`, `CI`, `Review contex
 required on every review body. `Model` is optional and known-only; `gate.py`
 rejects empty/unknown attribution and any `Reasoning effort` row. There is no Human sign-off row. Findings in the bind `body` bucket
 name both where the break surfaces and the changed hunk that causes it. Sections with no content are omitted. Omit
-Acceptance when `AC.md` is `none`. Inline findings still appear in the body
+Acceptance when `AC.md` is `none`. Add Merge guidance when a requirement keeps
+the PR from merging. For verified missing pre-merge evidence, start the row
+with `Hold merge` and state what clears the hold. Keep applicable QA and human
+approvals visible in that guidance. Inline findings still appear in the body
 list so the summary stands alone. Acceptance findings use the linked criterion
 and evidence instead of a code location. Do not print `axis` labels on the PR; the
 Acceptance table is the spec report, and a standards finding already quotes
@@ -213,9 +217,9 @@ Same template. A DEFER does not dismiss my standing approval
 ([PREFLIGHT.md](../references/PREFLIGHT.md) §Retire my stale approval). The marker carries the reason
 (`reason=ci_red`, `reason=draft`, ...). A DEFER is only for CI red, pending or
 unknown, draft, merge conflict, another reviewer's open (not dismissed)
-change request or evidence-backed blocking concern, or verified evidence missing
-for an explicit pre-merge requirement. For `reason=acceptance_pending`, include
-the requirement, its source and the missing result in the findings. Coverage, critic failure, a moved head and
+change request or evidence-backed blocking concern. Report any outstanding
+acceptance evidence with the verdict and keep the merge hold in Merge guidance.
+Coverage, critic failure, a moved head and
 uncertainties never DEFER and never post a COMMENT review. The line under the header is a sentence, not a status code.
 Use "CI is still red on lint and typecheck, so I did not read the diff." only
 for a real pre-diff gate: draft, conflict, or CI that actually failed. Never

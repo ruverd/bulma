@@ -68,9 +68,9 @@ Map each `AC.md` bullet to code in the diff. Rewrite `AC.md` as:
 
 `missing` mandatory acceptance evidence: **medium**, `axis: spec`. Quote the
 criterion, link its source, and check the PR body, attachments and replies for
-results or an accepted waiver. Record the required stage. Verified missing
-pre-merge evidence yields DEFER when there is no proven Blocker/Major. A
-post-deploy validation remains due after deployment. Optional evidence is a
+results or an accepted waiver. Record the required stage. Report a pre-merge
+evidence gap in the merge guidance and a post-deploy gap as due after
+deployment. Use verdict §8 to decide the code review. Optional evidence is a
 nit. Required mutation-red results are separate from normal green CI.
 Other missing behaviour or behaviour added beyond the ticket that changes existing flows:
 finding, `axis: spec`, severity from verdict §6. Wording mismatches are nits — silent.
