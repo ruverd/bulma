@@ -70,15 +70,17 @@ the review continues and the artifact says so. It does not defer on its own.
 | Findings | Verdict |
 |---|---|
 | ≥1 blocker or major with demonstrated impact | `REQUEST_CHANGES` |
-| Missing explicitly required pre-merge evidence, with no blocker or major | `DEFER` (`acceptance_pending`) |
-| At most Medium/Low findings, full coverage, all approval gates pass | `APPROVE` with findings |
+| At most Medium/Low findings, full coverage, review publication gates pass | `APPROVE` with findings and any outstanding merge or rollout requirements |
 | clean, another reviewer's active change request or blocking concern | `DEFER` |
 | clean, another reviewer's change request was dismissed | `APPROVE` (dismissed is closed) |
 | CI red/pending/unreadable, draft, merge conflict | `DEFER` |
 | incomplete coverage, critic failed, head moved | nothing posted; reported in chat |
 
 There is no `COMMENT` verdict ("Reviewed, no blockers").
-Post-deploy validation remains required at deployment.
+Report missing required pre-merge acceptance evidence with the verdict and
+state what must happen before merge. Post-deploy validation remains required
+at deployment. Code approval leaves QA, acceptance, human approvals and merge
+rules in force.
 
 ## Never
 

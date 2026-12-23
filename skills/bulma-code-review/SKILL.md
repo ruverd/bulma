@@ -45,9 +45,9 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
    Omit unknown/ambiguous attribution and never publish reasoning effort.
 8. **Phases run in order.** Do not start a phase before the previous one is done.
 9. **Read the room before approving.** Only a proven blocker or major authorizes REQUEST_CHANGES. Report Medium
-   and Low findings without blocking on severity. DEFER `reason=acceptance_pending`
-   for verified missing evidence explicitly required before merge. Post-deploy
-   validation remains a gate at deployment. Follow [PREFLIGHT.md](references/PREFLIGHT.md)
+   and Low findings with APPROVE when code review and publication gates pass.
+   Report outstanding acceptance, QA and human sign-off at their required stage.
+   Keep any required pre-merge validation explicit in merge guidance. Follow [PREFLIGHT.md](references/PREFLIGHT.md)
    before pass selection and again before publishing. Verdicts are APPROVE,
    REQUEST_CHANGES or DEFER only; never a COMMENT review. An open change
    request does not skip the diff: review the code and DEFER

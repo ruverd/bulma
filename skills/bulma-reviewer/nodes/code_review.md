@@ -53,5 +53,7 @@ Reuse LSTM source keys and existing tasks. Never launch LSTM, a developer or QA
 for this assessment. It cannot change or bypass the engine publication gate.
 
 Only a proven Blocker/Major authorizes REQUEST_CHANGES. Report Medium/Low
-findings as advisory. DEFER `acceptance_pending` for verified missing evidence
-explicitly required before merge. Preserve post-deploy validation at that stage. Apply engine verdict §6 before treating acceptance questions as pending review context.
+findings with APPROVE when the code review is complete and its publication
+gates pass. Record missing manual acceptance, QA or human sign-off as merge or
+rollout guidance at the required stage. Apply engine verdict §6 before
+classifying a question as blocking review context.

@@ -99,8 +99,11 @@ preflight. A stale assessment cannot authorize an approval; recheck the
 conversation and save a current assessment or remove it if none is needed.
 
 Apply verdict §6 to unanswered evidence requests. Missing evidence explicitly
-required before merge belongs in the acceptance ledger and yields
-`reason=acceptance_pending`. Post-deploy evidence remains due at deployment.
+required before merge belongs in the acceptance ledger and merge guidance.
+Keep manual acceptance and merge holds out of the blocking review assessment
+when the missing result only affects merge readiness. A concrete unresolved
+question about code behavior still follows the review-context checks above.
+Post-deploy evidence remains due at deployment.
 A formal third-party change request still gates independently of its labels.
 
 Another reviewer's open (not dismissed) change request does not skip the

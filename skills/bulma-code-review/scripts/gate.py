@@ -4,8 +4,8 @@
 Reads the preflight cache in --dir and the review payload, then exits:
   0  post the payload as written
   1  blocked: do not APPROVE (reasons on stdout, one per line). REQUEST_CHANGES
-     for a proven blocker/major, DEFER for missing required pre-merge evidence
-     or a CI gate, otherwise fix the payload
+     for a proven blocker/major, DEFER for a review gate such as CI, otherwise
+     fix the payload. Missing acceptance evidence belongs in merge guidance
   4  another reviewer's concern is open (change request or blocking concern):
      DEFER reason=review_pending, never APPROVE and never a COMMENT review
   5  CI or evidence unreadable: DEFER reason=ci_unknown, never a COMMENT review
@@ -414,7 +414,8 @@ def tracked_findings(ledger: dict[str, Any]):
 def finding_reasons(body: str, ledger: dict[str, Any], event: str) -> list[str]:
     findings = [finding for _, finding in tracked_findings(ledger)]
     reasons = []
-    blocking, acceptance_pending = [], []
+    blocking = []
+    pre_merge_evidence_missing = False
     for finding in findings:
         title = finding["title"]
         if finding.get("kind") == "acceptance":
@@ -424,8 +425,11 @@ def finding_reasons(body: str, ledger: dict[str, Any], event: str) -> list[str]:
                     or not str(finding.get("evidence_url") or "").startswith("https://")
                     or not nonempty_text(finding.get("trigger"))):
                 reasons.append(f"acceptance finding needs a requirement, source, missing evidence and stage: {title}")
-            elif finding["stage"] == "pre_merge":
-                acceptance_pending.append(finding)
+            else:
+                pre_merge_evidence_missing |= finding["stage"] == "pre_merge"
+                for field in ("criterion", "evidence_url", "trigger"):
+                    if finding[field] not in body:
+                        reasons.append(f"missing acceptance {field} in review body: {title}")
         elif finding["severity"] in BLOCKING_SEVERITIES:
             blocking.append(finding)
             if not all(nonempty_text(finding.get(field)) for field in ("trigger", "impact")):
@@ -435,13 +439,10 @@ def finding_reasons(body: str, ledger: dict[str, Any], event: str) -> list[str]:
         reasons.append("REQUEST_CHANGES needs a proven blocker or major in the bound ledger")
     if event == "APPROVE":
         reasons.extend(f"{finding['severity']} in ledger: {finding['title']}" for finding in blocking)
-        reasons.extend(f"DEFER reason=acceptance_pending: {finding['title']}" for finding in acceptance_pending)
-    if event == "DEFER" and mark.get("reason") == "acceptance_pending" and not acceptance_pending:
-        reasons.append("acceptance_pending requires verified missing pre-merge evidence in the ledger")
-    for finding in acceptance_pending:
-        for field in ("criterion", "evidence_url", "trigger"):
-            if finding[field] not in body:
-                reasons.append(f"missing acceptance {field} in review body: {finding['title']}")
+    if pre_merge_evidence_missing:
+        guidance = dict(ROW.findall(body)).get("Merge guidance", "")
+        if not re.match(r"Hold merge\b", guidance, re.I):
+            reasons.append("Merge guidance must start with 'Hold merge' for missing pre-merge evidence")
     titles = Counter(finding["title"] for finding in findings)
     listed = Counter(FINDING_TITLE.findall(body))
     for title in (titles - listed):
@@ -628,8 +629,10 @@ def main() -> int:
                                 verified_delta)
         if event in ("APPROVE", "REQUEST_CHANGES") and review_pass not in CODE_PASSES:
             reasons.append("review verdict requires a deep or light code review")
-        if args.defer_body and mark.get("reason") in ("review_pending", "acceptance_pending") and review_pass not in CODE_PASSES:
-            reasons.append(f"{mark['reason']} requires a completed code review")
+        if args.defer_body and mark.get("reason") == "acceptance_pending":
+            reasons.append("acceptance_pending is not a DEFER reason; report missing evidence in merge guidance")
+        if args.defer_body and mark.get("reason") == "review_pending" and review_pass not in CODE_PASSES:
+            reasons.append("review_pending requires a completed code review")
         if review_pass == "deep" or verified_delta:
             snapshot_path = root / "snapshot.json"
             snapshot = load(snapshot_path) if snapshot_path.is_file() else {}

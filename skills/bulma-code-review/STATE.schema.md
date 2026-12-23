@@ -30,7 +30,7 @@ init | waiting_ci | reviewing | published | deferred | done
 | `pass` | deep \| light, decided by [nodes/pass_decision.md](nodes/pass_decision.md) |
 | `mediums` | surviving medium findings, including unmet mandatory evidence with its required stage; included in marker counts and carry-forward |
 | `verdict` | APPROVE \| REQUEST_CHANGES \| DEFER. Never COMMENT |
-| `defer_reason` | set whenever `verdict=DEFER` (`ci_red`, `ci_unknown`, `draft`, `conflict`, `review_pending`, `review_context_unknown`, `acceptance_pending` only) |
+| `defer_reason` | set whenever `verdict=DEFER` (`ci_red`, `ci_unknown`, `draft`, `conflict`, `review_pending`, `review_context_unknown` only) |
 | `gate` | last `gate.py` result: pass \| blocked \| review_pending \| ci_unknown, with its reasons |
 | `dismissed_approvals` | ids of my own stale approvals dismissed this pass |
 | `reviewed_shas` | SHAs already reviewed, so a light pass knows the carry-forward |
