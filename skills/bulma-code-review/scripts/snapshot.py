@@ -18,10 +18,21 @@ THREADS = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:Strin
 ARTIFACTS = ('AC.md', 'bound.json', 'coverage.json', 'analysis.json', 'behavior-checks.json')
 FAILED_RUN = {'failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required', 'stale'}
 RUN_FIELDS = ('databaseId', 'name', 'status', 'conclusion', 'workflowName',
-              'headSha', 'attempt', 'url')
-ROLLUP = '''query($owner:String!, $name:String!, $number:Int!) {
+              'headSha', 'attempt', 'url', 'event')
+ROLLUP = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
  repository(owner:$owner, name:$name) { pullRequest(number:$number) {
- commits(last:1) { nodes { commit { oid statusCheckRollup { state } } } }
+ number headRefOid baseRefName
+ commits(last:1) { nodes { commit { oid statusCheckRollup {
+ state contexts(first:100, after:$endCursor) {
+ totalCount pageInfo { hasNextPage endCursor }
+ nodes {
+   __typename
+   ... on StatusContext { id context state isRequired(pullRequestNumber:$number) }
+   ... on CheckRun { id name status conclusion isRequired(pullRequestNumber:$number)
+     checkSuite { workflowRun { databaseId event workflow { name } } }
+   }
+ }
+ } } } } }
  } } }'''
 
 
@@ -90,21 +101,40 @@ def collect_actions(repo, head):
 
 def collect_rollup(repo, number, head):
     owner, name = repo.split('/')
-    payload, err = try_json(
-        'api', 'graphql', '-f', f'owner={owner}', '-f', f'name={name}',
+    pages, err = try_json(
+        'api', 'graphql', '--paginate', '--slurp', '-f', f'owner={owner}', '-f', f'name={name}',
         '-F', f'number={number}', '-f', 'query=' + ROLLUP)
-    if err or not isinstance(payload, dict):
-        return {'head': head, 'state': None, 'error': err or 'unreadable'}
-    if payload.get('errors'):
-        return {'head': head, 'state': None, 'error': graphql_denied(payload)}
+    result = {'repo': repo, 'pr': number, 'head': head, 'state': None, 'error': err or 'unreadable'}
+    if err or not isinstance(pages, list) or not pages:
+        return result
+    nodes = []
     try:
-        commit = payload['data']['repository']['pullRequest']['commits']['nodes'][0]['commit']
-    except (KeyError, IndexError, TypeError):
-        return {'head': head, 'state': None, 'error': 'unreadable'}
-    if commit.get('oid') != head:
-        return {'head': head, 'state': None, 'error': 'head mismatch'}
-    rollup = commit.get('statusCheckRollup') or {}
-    return {'head': head, 'state': rollup.get('state'), 'error': None}
+        for index, page in enumerate(pages):
+            if page.get('errors'):
+                result['error'] = graphql_denied(page)
+                return result
+            pull = page['data']['repository']['pullRequest']
+            commit = pull['commits']['nodes'][0]['commit']
+            if pull['number'] != number or pull['headRefOid'] != head or commit['oid'] != head:
+                result['error'] = 'PR or head mismatch'
+                return result
+            rollup = commit['statusCheckRollup']
+            contexts = rollup['contexts']
+            identity = (pull['baseRefName'], rollup['state'], contexts['totalCount'])
+            if index == 0:
+                result['base_ref'], result['state'], result['totalCount'] = identity
+            elif identity != (result['base_ref'], result['state'], result['totalCount']):
+                result['error'] = 'rollup changed during pagination'
+                return result
+            if (contexts['pageInfo']['hasNextPage'] is not (index + 1 < len(pages))
+                    or not isinstance(contexts['nodes'], list)):
+                return result
+            nodes.extend(contexts['nodes'])
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return result
+    if len(nodes) != result['totalCount']:
+        return result
+    return {**result, 'contexts': nodes, 'error': None}
 
 
 def too_large(exc):
