@@ -15,6 +15,12 @@ when execution is absent. Actions and the status rollup both unreadable →
 `unverified` (continue the review; do not defer solely because CI could not
 be read). No build/test ran and `ci-scope.py` says the base is
 `out_of_scope` → `out_of_scope`.
+Use the same decision as the publication gate and host continuation:
+
+```bash
+python3 scripts/gate.py --ci-only --dir "$REVIEW_DIR" --head "$HEAD_SHA" --me "$ME"
+```
+
 What counts as required is in [LOOP.md](../LOOP.md) (CI workflow + GitHub-required;
 ignore review bots).
 

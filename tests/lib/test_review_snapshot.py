@@ -78,17 +78,13 @@ class SnapshotTest(unittest.TestCase):
             return json.dumps([{
                 'databaseId': 7, 'name': 'CI', 'status': 'completed',
                 'conclusion': 'success', 'workflowName': 'CI',
-                'headSha': 'a' * 40, 'attempt': 2,
+                'headSha': 'a' * 40, 'attempt': 2, 'event': 'pull_request',
                 'url': 'https://github.com/o/r/actions/runs/7',
             }]).encode()
         if args[:2] == ('run', 'view'):
             return b'{"jobs":[{"name":"build-and-test","status":"completed","conclusion":"success"}]}'
         if args[0:2] == ('api', 'graphql') and 'statusCheckRollup' in text:
-            oid = 'a' * 40
-            return (
-                '{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":'
-                '{"oid":"%s","statusCheckRollup":{"state":"SUCCESS"}}}]}}}}}' % oid
-            ).encode()
+            return json.dumps(self.rollup_pages()).encode()
         if args[0:2] == ('api', 'graphql'):
             return b'[{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}]'
         if 'application/vnd.github.diff' in args:
@@ -96,6 +92,30 @@ class SnapshotTest(unittest.TestCase):
         if len(args) > 1 and '/files?' in args[1]:
             return b'[[{"filename":"new","previous_filename":"old"}]]'
         return b'[[]]'
+
+    def rollup_pages(self):
+        oid = self.snapshot['head']
+        pages = []
+        for index, context in enumerate(('build', 'test')):
+            contexts = {
+                'totalCount': 2, 'pageInfo': {'hasNextPage': index == 0},
+                'nodes': [{'__typename': 'StatusContext', 'id': context, 'context': context,
+                           'state': 'SUCCESS', 'isRequired': index == 0}],
+            }
+            pull = {'number': 1, 'headRefOid': oid, 'baseRefName': 'main',
+                    'commits': {'nodes': [{'commit': {'oid': oid, 'statusCheckRollup': {
+                        'state': 'SUCCESS', 'contexts': contexts,
+                    }}}]}}
+            pages.append({'data': {'repository': {'pullRequest': pull}}})
+        return pages
+
+    def test_rollup_rejects_base_change_between_pages(self):
+        pages = self.rollup_pages()
+        pages[1]['data']['repository']['pullRequest']['baseRefName'] = 'staging'
+        with patch.object(m, 'try_json', return_value=(pages, None)):
+            rollup = m.collect_rollup('o/r', 1, self.snapshot['head'])
+        self.assertEqual(rollup['error'], 'rollup changed during pagination')
+        self.assertNotIn('contexts', rollup)
 
     def test_collect_and_race(self):
         calls = []
@@ -115,13 +135,16 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual((run['headSha'], run['attempt'], run['url']),
                          (result['head'], 2, 'https://github.com/o/r/actions/runs/7'))
         rollup = json.loads((self.root / 'rollup.json').read_text())
+        self.assertEqual((rollup['repo'], rollup['pr'], rollup['head'], rollup['base_ref']),
+                         ('o/r', 1, result['head'], 'main'))
         self.assertEqual(rollup['state'], 'SUCCESS')
+        self.assertEqual([item['isRequired'] for item in rollup['contexts']], [True, False])
         self.assertFalse(any('check-runs' in str(arg) or 'check-suites' in str(arg) for call in calls for arg in call))
         run_list_call = next(call for call in calls if call[:2] == ('run', 'list'))
         self.assertEqual(run_list_call[run_list_call.index('--commit') + 1], result['head'])
         self.assertEqual(set(run_list_call[run_list_call.index('--json') + 1].split(',')),
                          {'databaseId', 'name', 'status', 'conclusion', 'workflowName',
-                          'headSha', 'attempt', 'url'})
+                          'headSha', 'attempt', 'url', 'event'})
         changed = dict(self.pr, head={'sha': 'c' * 40})
         with patch.object(m, 'pr', side_effect=[self.pr, changed]), patch.object(m, 'gh', side_effect=self.response):
             with self.assertRaises(ValueError):

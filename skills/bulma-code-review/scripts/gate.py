@@ -50,6 +50,7 @@ DEEP_REASONS = {"coverage", "uncertainty", "critic_failed"}
 VERDICT_POLICY = "2"
 BLOCKING_SEVERITIES = ("blocker", "major")
 TRACKED_SEVERITIES = (*BLOCKING_SEVERITIES, "medium")
+CI_BUNDLE = {"CI gate", "turbo build", "turbo check · test · build"}
 FINDING_TITLE = re.compile(r"^\d+\. [^\n]*?\*\*(.+?)\*\*", re.M)
 BEHAVIOR_CHECKS = ("transitions", "overlap", "related_paths")
 SOURCE_LINE = re.compile(r".+:[1-9]\d*")
@@ -220,10 +221,58 @@ def rollup_state(rollup: dict[str, Any]) -> str:
     return str(rollup.get("state") or "").strip().upper()
 
 
-def classify_ci(actions: dict[str, Any], rollup: dict[str, Any]) -> str:
+def workflow_run(node: dict[str, Any]) -> dict[str, Any]:
+    suite = node.get("checkSuite") or {}
+    return suite.get("workflowRun") or {}
+
+
+def sole_advisory(rollup: dict[str, Any], snapshot: dict[str, Any] | None) -> str | None:
+    """Identify a known advisory check from complete, PR-bound GitHub metadata."""
+    if not snapshot or any(not snapshot.get(k) or snapshot[k] != rollup.get(k)
+                           for k in ("repo", "pr", "head", "base_ref")):
+        return None
+    nodes = rollup.get("contexts")
+    if (not isinstance(nodes, list) or type(rollup.get("totalCount")) is not int
+            or len(nodes) != rollup["totalCount"]):
+        return None
+    seen = set()
+    advisory = None
     state = rollup_state(rollup)
+    pending_names = {"AI QA", f"AI QA readiness (#{snapshot['pr']})"}
+    for node in nodes:
+        if not isinstance(node, dict) or type(node.get("isRequired")) is not bool:
+            return None
+        key = node.get("id")
+        if not isinstance(key, str) or not key or key in seen:
+            return None
+        seen.add(key)
+        kind = node.get("__typename")
+        if kind == "CheckRun" and node.get("name") and node.get("status") == "COMPLETED":
+            outcome = node.get("conclusion")
+            if outcome == "SUCCESS" or (not node["isRequired"] and outcome in ("SKIPPED", "NEUTRAL")):
+                continue
+            if (advisory is None and state == "FAILURE" and not node["isRequired"]
+                    and outcome == "CANCELLED" and node["name"] == "label"
+                    and (workflow_run(node).get("workflow") or {}).get("name") == "Agent label"):
+                advisory = "Agent label / label"
+                continue
+        elif kind == "StatusContext" and node.get("context"):
+            if node.get("state") == "SUCCESS":
+                continue
+            if (advisory is None and state == "PENDING" and not node["isRequired"]
+                    and node.get("state") == "PENDING" and node["context"] in pending_names):
+                advisory = node["context"]
+                continue
+        return None
+    return advisory
+
+
+def classify_ci(actions: dict[str, Any], rollup: dict[str, Any], advisory=None) -> str:
+    state = rollup_state(rollup)
+    if state in {"FAILURE", "ERROR"} and not advisory:
+        return "failure"
     if actions.get("error"):
-        if state in {"FAILURE", "ERROR"}:
+        if state == "FAILURE":
             return "failure"
         if state in {"PENDING", "EXPECTED"}:
             return "pending"
@@ -239,33 +288,58 @@ def classify_ci(actions: dict[str, Any], rollup: dict[str, Any]) -> str:
         if overall is None or order[kind] > order[overall]:
             overall = kind
 
+    if advisory and (not actions.get("head") or actions["head"] != rollup.get("head") or len(runs) >= 100):
+        return "unverified"
+    bundle_passed = False
     for run in runs:
         if not isinstance(run, dict):
             return "unverified"
         label = f"{run.get('workflowName') or ''} {run.get('name') or ''}"
         jobs = run.get("jobs")
+        workflow = run.get("workflowName") or label
+        run_kind = job_kind(run.get("status"), run.get("conclusion"))
         if run.get("jobs_error"):
-            kind = job_kind(run.get("status"), run.get("conclusion"))
-            if CI_RUN.search(label) and kind in {"failure", "pending"}:
-                bump(kind)
-            else:
-                bump("unverified")
+            bump(run_kind if CI_RUN.search(label) and run_kind in {"failure", "pending"} else "unverified")
             continue
-        if not isinstance(jobs, list):
+        if not isinstance(jobs, list) or any(not isinstance(job, dict) for job in jobs):
             return "unverified"
-        build_jobs = [job for job in jobs if isinstance(job, dict) and BUILD_TEST.search(str(job.get("name") or ""))]
-        if not build_jobs and not BUILD_TEST.search(label):
+        if advisory:
+            if run.get("headSha") != actions["head"]:
+                return "unverified"
+            if (run.get("status"), run.get("conclusion")) == ("completed", "skipped"):
+                continue
+            if CI_RUN.search(workflow) and run_kind != "success":
+                bump("unverified" if run_kind == "unknown" else run_kind)
+        build_jobs = [job for job in jobs if BUILD_TEST.search(str(job.get("name") or ""))]
+        bundle_in_run = False
+        if advisory and workflow == "CI" and run_kind == "success":
+            successful = {job["name"] for job in jobs if job.get("name")
+                          and job_kind(job.get("status"), job.get("conclusion")) == "success"}
+            bundle_in_run = CI_BUNDLE <= successful
+            bundle_passed |= bundle_in_run
+        if not build_jobs and (advisory or not BUILD_TEST.search(label)):
             continue
         if build_jobs:
             for job in build_jobs:
-                bump(job_kind(job.get("status"), job.get("conclusion")))
+                if (bundle_in_run
+                        and run.get("event") in ("push", "workflow_dispatch")
+                        and (job["name"], job.get("status"), job.get("conclusion"))
+                        == ("select affected tests", "completed", "skipped")):
+                    continue
+                kind = job_kind(job.get("status"), job.get("conclusion"))
+                bump("unverified" if advisory and kind == "unknown" else kind)
         else:
             bump(job_kind(run.get("status"), run.get("conclusion")))
     result = overall or "unknown"
-    if state in {"FAILURE", "ERROR"} and result != "failure":
+    if result == "failure":
         return "failure"
-    if state in {"PENDING", "EXPECTED"} and result in {"success", "unknown", "unverified"}:
+    if advisory and result == "success":
+        if advisory not in {"AI QA", "Agent label / label"} or bundle_passed:
+            return "success"
+    if state in {"PENDING", "EXPECTED"}:
         return "pending"
+    if state in {"FAILURE", "ERROR"}:
+        return "failure"
     return result
 
 
@@ -275,7 +349,7 @@ def failed_jobs(actions: dict[str, Any]) -> list[tuple[str, str]]:
         if not isinstance(run, dict):
             continue
         jobs = run.get("jobs") if isinstance(run.get("jobs"), list) else []
-        named = [job for job in jobs if BUILD_TEST.search(str(job.get("name") or ""))]
+        named = [job for job in jobs if isinstance(job, dict) and BUILD_TEST.search(str(job.get("name") or ""))]
         targets = named or ([run] if BUILD_TEST.search(f"{run.get('workflowName') or ''} {run.get('name') or ''}") else [])
         for target in targets:
             if job_kind(target.get("status"), target.get("conclusion")) == "failure":
@@ -283,7 +357,12 @@ def failed_jobs(actions: dict[str, Any]) -> list[tuple[str, str]]:
     return found
 
 
-def ci(actions: dict[str, Any], statuses: list[dict[str, Any]], rollup: dict[str, Any], head: str, out_of_scope: bool = False) -> list[str]:
+def ci(root: Path, head: str) -> dict[str, Any]:
+    actions = load(root / "actions.json")
+    statuses = flat(load(root / "statuses.json"))
+    rollup = load(root / "rollup.json")
+    snapshot = load(root / "snapshot.json") if (root / "snapshot.json").exists() else {}
+    scope = load(root / "ci-scope.json") if (root / "ci-scope.json").exists() else {}
     reasons, status_green, status_block = [], False, False
     if actions.get("head") and actions.get("head") != head:
         reasons.append(f"actions evidence is not for {head}")
@@ -291,14 +370,22 @@ def ci(actions: dict[str, Any], statuses: list[dict[str, Any]], rollup: dict[str
     if rollup.get("head") and rollup.get("head") != head and not rollup.get("error"):
         reasons.append(f"status check rollup is not for {head}")
         rollup = {**rollup, "error": "head mismatch"}
+    advisory = sole_advisory(rollup, snapshot) if rollup_state(rollup) in ("PENDING", "FAILURE") else None
+    overall = classify_ci(actions, rollup, advisory)
+    advisory_passed = advisory and overall == "success"
     for context, status in latest_by(statuses, "context", "created_at").items():
+        if advisory_passed and status.get("state") != "success":
+            if status.get("state") == "pending" and context == advisory:
+                continue
+            status_block = True
+            reasons.append(f"conflicting commit status {status.get('state')}: {context}")
+            continue
         if BUILD_TEST.search(context):
             if status.get("state") == "success":
                 status_green = True
             else:
                 status_block = True
                 reasons.append(f"build/test status {status.get('state')}: {context}")
-    overall = classify_ci(actions, rollup)
     if status_block:
         overall = "failure"
     elif overall == "unknown" and status_green:
@@ -315,9 +402,16 @@ def ci(actions: dict[str, Any], statuses: list[dict[str, Any]], rollup: dict[str
         reasons.append("build/test check pending")
     elif overall == "unverified":
         reasons.append("CI not verified (tooling)")
-    elif overall == "unknown" and not out_of_scope:
+    elif overall == "unknown" and scope.get("scope") == "out_of_scope":
+        overall = "out_of_scope"
+    elif overall == "unknown":
         reasons.append(f"no successful build/test check ran on {head}")
-    return reasons
+    result = {"ci_overall": overall, "rollup": rollup.get("state"), "reasons": reasons}
+    if advisory_passed and overall == "success":
+        result["advisory_check"] = advisory
+        if rollup_state(rollup) == "PENDING":
+            result["optional_pending"] = advisory
+    return result
 
 
 def needs_deep(reviews: list[dict[str, Any]], comments: list[dict[str, Any]], me: str) -> bool:
@@ -511,10 +605,7 @@ def approval(
     rows = {name.strip(): value for name, value in ROW.findall(body)}
     mark = marker(body)
     reasons = list(context["reasons"])
-    reasons += ci(
-        data["actions"], data["statuses"], data["rollup"], args.head,
-        data["ci_scope"].get("scope") == "out_of_scope",
-    )
+    reasons += ci(Path(args.dir), args.head)["reasons"]
     if not rows.get("Review context", "").lower().startswith("clear"):
         reasons.append("Review context row is not clear")
     if mark.get("risk") == "high" and mark.get("critic") != "ran":
@@ -559,6 +650,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--payload", help="review payload JSON about to be POSTed")
     mode.add_argument("--defer-body", help="Deferred issue-comment body about to be POSTed")
+    mode.add_argument("--ci-only", action="store_true", help="print the preflight CI decision as JSON")
     mode.add_argument("--context-only", action="store_true", help="print the preflight review context as JSON")
     parser.add_argument("--me", required=True)
     parser.add_argument("--head", required=True, help="live headRefOid")
@@ -569,6 +661,13 @@ def main() -> int:
     args = parser.parse_args()
     args.me = args.me.lower()
     root = Path(args.dir)
+    if args.ci_only:
+        try:
+            result = ci(root, args.head)
+        except (Missing, KeyError, TypeError, AttributeError) as exc:
+            result = {"ci_overall": "unverified", "reasons": [f"gate could not read evidence: {exc}"]}
+        print(json.dumps(result))
+        return 0 if not result["reasons"] else 5 if result["ci_overall"] == "unverified" else 1
     if args.context_only:
         try:
             sources = review_sources(root)
@@ -606,6 +705,9 @@ def main() -> int:
             reasons += scope_reasons
             verified_delta = not scope_reasons and mark.get("review_scope") == "delta"
         if event == "REQUEST_CHANGES":
+            if (root / "rollup.json").is_file() and rollup_state(load(root / "rollup.json")) in {"PENDING", "EXPECTED"}:
+                if ci(root, args.head)["ci_overall"] != "success":
+                    reasons.append("build/test check pending")
             try:
                 ledger = load(ledger_path) if args.ledger else None
                 if not isinstance(ledger, dict):
@@ -620,10 +722,6 @@ def main() -> int:
                 "reviews": flat(sources["reviews"]),
                 "comments": flat(sources["comments"]),
                 "timeline": flat(load(root / "timeline.json")),
-                "actions": load(root / "actions.json"),
-                "statuses": flat(load(root / "statuses.json")),
-                "rollup": load(root / "rollup.json"),
-                "ci_scope": load(root / "ci-scope.json") if (root / "ci-scope.json").exists() else {},
             }
             reasons += approval(args, body, data, review_context(root, args.head, args.me, sources), ledger,
                                 verified_delta)

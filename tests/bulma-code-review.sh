@@ -853,6 +853,70 @@ rm "$EV/actions.json"
   || fail "gate: missing evidence must defer ci_unknown ($(cat "$TMP/gate.out"))"
 ok gate
 
+
+# A non-green rollup only yields to a verified advisory plus real CI.
+python3 -B - "$GATE" "$EV" "$HEAD" <<'PYTHON'
+from copy import deepcopy
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
+script, folder, head = sys.argv[1:]
+root = Path(folder)
+gate = runpy.run_path(script)
+identity = {"repo": "EmpathMSP/platform", "pr": 1058, "head": head, "base_ref": "main"}
+qa = {"__typename": "StatusContext", "id": "qa", "context": "AI QA", "state": "PENDING",
+      "isRequired": False}
+label = {"__typename": "CheckRun", "id": "label", "name": "label", "status": "COMPLETED",
+         "conclusion": "CANCELLED", "isRequired": False,
+         "checkSuite": {"workflowRun": {"workflow": {"name": "Agent label"}}}}
+jobs = [{"name": name, "status": "completed", "conclusion": "success"}
+        for name in ("CI gate", "turbo build", "turbo check · test · build")]
+run = {"workflowName": "CI", "name": "CI", "headSha": head, "status": "completed",
+       "conclusion": "success", "event": "pull_request", "jobs": jobs}
+actions = {"head": head, "runs": [run], "error": None}
+
+def decision(contexts, state="PENDING", actions_data=actions, statuses=None, **overrides):
+    evidence = {"snapshot": identity, "statuses": [statuses or []], "actions": actions_data,
+                "rollup": {**identity, "state": state, "error": None,
+                           "contexts": contexts, "totalCount": len(contexts), **overrides}}
+    for name, value in evidence.items():
+        (root / f"{name}.json").write_text(json.dumps(value))
+    return gate["ci"](root, head)
+
+assert decision([qa])["ci_overall"] == "success"
+assert decision([{**qa, "isRequired": True}])["ci_overall"] == "pending"
+assert decision([{**qa, "isRequired": None}])["ci_overall"] == "pending"
+assert decision([{**qa, "state": "FAILURE"}], "FAILURE")["ci_overall"] == "failure"
+assert decision([qa], totalCount=2)["ci_overall"] == "pending"
+assert decision([qa], base_ref="staging")["ci_overall"] == "pending"
+assert decision([qa], actions_data={**actions, "runs": []})["ci_overall"] == "pending"
+assert decision([qa], actions_data={**actions, "runs": [{**run, "headSha": "b" * 40}]})["ci_overall"] == "unverified"
+bad = deepcopy(actions)
+bad["runs"][0]["jobs"][1]["conclusion"] = "failure"
+assert decision([qa], actions_data=bad)["ci_overall"] == "failure"
+assert decision([qa, {**label, "conclusion": "FAILURE"}])["ci_overall"] == "pending"
+assert decision([qa], statuses=[{"context": "AI QA", "state": "failure"}])["ci_overall"] == "failure"
+assert decision([label], "FAILURE")["ci_overall"] == "success"
+assert decision([{**label, "isRequired": True}], "FAILURE")["ci_overall"] == "failure"
+assert decision([{**label, "conclusion": "FAILURE"}], "FAILURE")["ci_overall"] == "failure"
+assert decision([label, {**qa, "state": "FAILURE"}], "FAILURE")["ci_overall"] == "failure"
+selector = {"name": "select affected tests", "status": "completed", "conclusion": "skipped"}
+readiness = {**qa, "context": "AI QA readiness (#1058)"}
+for event, expected in (("workflow_dispatch", "success"), ("push", "success"), ("pull_request", "pending")):
+    hosted = {**run, "event": event, "jobs": [*jobs, selector]}
+    assert decision([readiness], actions_data={**actions, "runs": [hosted]})["ci_overall"] == expected
+
+decision([{**qa, "isRequired": True}])
+result = subprocess.run([sys.executable, "-B", script, "--ci-only", "--dir", folder,
+                         "--head", head, "--me", "tester"], check=False, capture_output=True)
+assert result.returncode == 1 and json.loads(result.stdout)["ci_overall"] == "pending"
+PYTHON
+reset_evidence
+ok gate-advisory-ci-with-required-execution
+
 # --- skill contract ---
 
 grep -q 'Do not Read product files until Phase 1' "$SKILL/nodes/fetch.md" \

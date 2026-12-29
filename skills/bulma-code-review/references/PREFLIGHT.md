@@ -127,17 +127,10 @@ facts come from:
 
 ```bash
 gh run list -R "$REPO" --commit "$HEAD_SHA" --limit 100 \
-  --json databaseId,name,status,conclusion,workflowName,headSha,attempt,url
+  --json databaseId,name,status,conclusion,workflowName,headSha,attempt,url,event
 gh run view "$RUN_ID" -R "$REPO" --json jobs
 gh run view "$RUN_ID" -R "$REPO" --log-failed
-gh api graphql -f owner="$OWNER" -f name="$NAME" -F number="$PR" -f query='
-  query($owner:String!, $name:String!, $number:Int!) {
-    repository(owner:$owner, name:$name) {
-      pullRequest(number:$number) {
-        commits(last:1) { nodes { commit { oid statusCheckRollup { state } } } }
-      }
-    }
-  }'
+# snapshot.py also collects paginated status contexts and their required flags.
 ```
 
 `--log-failed` is for a failed run when the review needs the failing step.
@@ -161,15 +154,25 @@ PR merge SHA, prove the run belongs to this exact PR head; otherwise CI is
 unknown.
 
 `ci_overall=success` requires actual build/test execution for this head and
-success for every required check, and the rollup must not be `FAILURE`,
-`ERROR`, `PENDING` or `EXPECTED`. Empty runs, only bot jobs, skipped or
+success for every required check. A non-green rollup blocks unless the
+complete, PR-bound context list proves one of the advisory cases below. Empty
+runs, only bot jobs, skipped or
 neutral build/test jobs, missing expected jobs, stale runs, or a rollup for
-a different SHA mean `unknown`. Pending jobs, or a rollup of `PENDING` /
-`EXPECTED` while Actions are not already red, mean `pending`. Failed jobs,
-or a rollup of `FAILURE` / `ERROR`, mean `failure`. Do not infer success
+a different SHA mean `unknown`. Pending required jobs or an unexplained pending rollup mean `pending`. Failed
+build/test jobs or an unexplained failing rollup mean `failure`. Do not infer success
 from an aggregate job that ran while its tests skipped, or from rollup
 `SUCCESS` alone. Review-bot *statuses* are excluded from CI; their
 *comments* remain review evidence above.
+
+An explicitly optional, pending `AI QA readiness (#<PR>)` status may be the
+sole non-green context. An optional pending `AI QA` status or the optional
+`Agent label` workflow's cancelled `label` job can also qualify when the same
+head has a successful `CI` run with `CI gate`, `turbo build`, and
+`turbo check · test · build`. When that run came from a push or manual
+dispatch, the pull-request-only `select affected tests`
+job may be skipped. A required check, a failed QA status, an additional
+unexplained blocker or missing build/test proof still blocks. Acceptance
+evidence and merge guidance are evaluated separately.
 
 `ci_overall=unverified` means Actions and the rollup could not be read
 (HTTP 403 or any other read failure on both). Continue the review. Do not
