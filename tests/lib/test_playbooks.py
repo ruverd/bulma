@@ -41,8 +41,8 @@ class PlaybookTest(unittest.TestCase):
         return subprocess.run([sys.executable, '-B', str(script), *map(str, args)],
                               capture_output=True, text=True)
 
-    def write_state(self, name, changes=None):
-        contract = playbooks.select('chore', name)
+    def write_state(self, name, changes=None, kind='chore', **routing):
+        contract = playbooks.select(kind, name)
         rows = []
         for step in contract['steps']:
             row = {'status': 'pass', 'evidence': str(self.proof), 'reason': ''}
@@ -51,12 +51,14 @@ class PlaybookTest(unittest.TestCase):
             row.update((changes or {}).get(step['id'], {}))
             rows.append('| ' + ' | '.join([step['id'], row['status'], row['evidence'], row['reason']]) + ' |')
         metadata = {key: contract[key] for key in ('work_kind', 'playbook', 'playbook_version', 'playbook_digest')}
+        metadata.update(routing)
         text = '---\n' + ''.join(f'{k}: {v}\n' for k, v in metadata.items())
         text += '---\n\n## Playbook\n\n| Step | Status | Evidence | Reason |\n|---|---|---|---|\n'
         self.state.write_text(text + '\n'.join(rows) + '\n\n## Next\n')
 
-    def check(self, environment='v1'):
-        return self.cli(SCRIPT, 'check', '--state', self.state, '--repo', self.repo, '--environment', environment)
+    def check(self, environment='v1', *options):
+        return self.cli(SCRIPT, 'check', '--state', self.state, '--repo', self.repo,
+                        '--environment', environment, *options)
 
     def capture(self, environment='v1', command=None):
         result = self.cli(RUNTIME, 'run', '--repo', self.repo, '--directory', self.folder / 'captures',
@@ -77,7 +79,116 @@ class PlaybookTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             playbooks.select('spike', 'feature')
         for name in playbooks.catalog()['playbooks']:
-            self.assertTrue((SKILL / playbooks.select('chore', name)['contract']).is_file())
+            kind = 'bug' if name == 'defensive-remediation' else 'chore'
+            self.assertTrue((SKILL / playbooks.select(kind, name)['contract']).is_file())
+
+    def defensive_state(self, **routing):
+        self.baseline = self.folder / 'baseline.json'
+        self.corrected = self.folder / 'corrected.json'
+        self.baseline_data = {
+            'authorization': 'Fictional task scope limits verification to corrected code.',
+            'scope': 'Keep the unit label on the fictional local renderer.',
+            'pre_fix_runtime_excluded_because': 'Only corrected renderer execution is in scope.',
+            'revision': self.git('rev-parse', 'HEAD').decode().strip(),
+            'references': [{'path': 'value.py', 'start': 1, 'end': 1,
+                            'finding': 'The format string omits the unit label.'}],
+            'seam': 'render() return value',
+            'expected_behavior': 'Synthetic total includes its unit label.',
+        }
+        self.baseline.write_text(json.dumps(self.baseline_data))
+        self.write_state('defensive-remediation', {
+            'static-baseline': {'evidence': str(self.baseline)},
+            'corrected-behavior': {'evidence': str(self.corrected)},
+        }, kind='bug', **{'path': 'debug_fix', 'risk': 'elevated', **routing})
+        self.check_command = [sys.executable, '-B', '-c',
+                              'from value import render; actual = render(); '
+                              'assert actual == "total: 10 items", actual; print(actual)']
+
+    def corrected_proof(self, receipt, observed=None):
+        self.corrected.write_text(json.dumps({
+            'isolation': 'Local Python process with a synthetic total and no services.',
+            'receipt': str(receipt),
+            'observed': ['total: 10 items'] if observed is None else observed,
+        }))
+
+    def record_baseline(self):
+        result = self.check('v1', '--defensive-baseline')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        proof = json.loads(result.stdout)
+        self.assertFalse(proof['complete'])
+        self.state.write_text(self.state.read_text().replace(
+            '---\n', f"---\ndefensive_baseline_digest: {proof['defensive_baseline_digest']}\n", 1))
+
+    def test_defensive_baseline_and_corrected_execution_are_both_required(self):
+        self.defensive_state()
+        self.record_baseline()
+        self.assertEqual(self.check().returncode, 2)
+        (self.repo / 'value.py').write_text('def render(): return "total: 10 items"\n')
+        self.assertEqual(self.check('v1', '--defensive-baseline').returncode, 2)
+        self.corrected_proof(self.capture(command=self.check_command))
+        self.assertEqual(self.check('v1', '--defensive-baseline').returncode, 2)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)['complete'])
+        saved = self.state.read_text()
+        self.state.write_text(saved.replace('defensive_baseline_digest:', 'discarded_digest:'))
+        self.assertEqual(self.check().returncode, 2)
+        self.state.write_text(saved)
+        self.baseline.write_text(json.dumps({**self.baseline_data, 'scope': 'A revised scope.'}))
+        self.assertEqual(self.check().returncode, 2)
+
+    def test_defensive_selection_does_not_replace_normal_bug_fix(self):
+        for kind in ('bug', 'regression'):
+            self.assertEqual(playbooks.select(kind)['playbook'], 'bug-fix')
+            self.assertEqual(playbooks.select(kind, 'defensive-remediation')['work_kind'], kind)
+        for kind in ('feature', 'chore', 'spike'):
+            with self.assertRaises(ValueError):
+                playbooks.select(kind, 'defensive-remediation')
+        self.write_state('bug-fix', {'reproduction': {'status': 'pending'}}, kind='bug')
+        self.assertEqual(self.check().returncode, 2)
+        self.assertEqual(self.check('v1', '--defensive-baseline').returncode, 2)
+        self.write_state('bug-fix', kind='bug')
+        self.assertEqual(self.check().returncode, 0)
+        for field in ({'path': 'light_change'}, {'risk': 'normal'}):
+            self.defensive_state(**field)
+            self.assertEqual(self.check('v1', '--defensive-baseline').returncode, 2)
+
+    def test_defensive_baseline_rejects_missing_scope_or_invalid_references(self):
+        self.defensive_state()
+        for missing in ('authorization', 'scope', 'pre_fix_runtime_excluded_because', 'seam'):
+            data = dict(self.baseline_data)
+            del data[missing]
+            self.baseline.write_text(json.dumps(data))
+            self.assertEqual(self.check('v1', '--defensive-baseline').returncode, 2, missing)
+        reference = self.baseline_data['references'][0]
+        for change in ({'path': 'missing.py'}, {'end': 2}, {'finding': '  '}):
+            self.baseline.write_text(json.dumps({**self.baseline_data,
+                                                 'references': [{**reference, **change}]}))
+            self.assertEqual(self.check('v1', '--defensive-baseline').returncode, 2, change)
+
+    def test_defensive_proof_rejects_unchanged_stale_failed_or_unobserved_results(self):
+        self.defensive_state()
+        self.record_baseline()
+        self.corrected_proof(self.capture(), ['total: 10'])
+        self.assertEqual(self.check().returncode, 2)
+        (self.repo / 'value.py').write_text('def render(): return "total: 10 items"\n')
+        good = self.capture(command=self.check_command)
+        self.corrected_proof(good, [])
+        self.assertEqual(self.check().returncode, 2)
+        self.corrected_proof(good, ['total: 10'])
+        self.assertEqual(self.check().returncode, 2)
+        self.corrected_proof(self.capture(command=[sys.executable, '-c',
+                             'print("total: 10 items"); raise SystemExit(7)']))
+        self.assertEqual(self.check().returncode, 2)
+        self.corrected_proof(good)
+        self.assertEqual(self.check('').returncode, 2)
+        self.assertEqual(self.check('v2').returncode, 2)
+        (self.repo / 'value.py').write_text('def render(): return "total: 11 items"\n')
+        self.assertEqual(self.check().returncode, 2)
+        (self.repo / 'value.py').write_text('def render(): return "total: 10 items"\n')
+        self.assertEqual(self.check().returncode, 0)
+        good.with_name('output.log').write_text('total: 10 items\nother output\n')
+        self.assertEqual(self.check().returncode, 2)
 
     def test_optional_skip_stays_visible_and_required_proof_cannot_skip(self):
         self.write_state('feature')

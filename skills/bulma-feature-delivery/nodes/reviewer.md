@@ -29,7 +29,12 @@ Spec axis: the ticket + SPEC.md, not a new design.
 `pass` only if all of:
 
 - **TDD:** changed behavior has effective test coverage and STATE has the
-  required RED→GREEN evidence. Verify the proof below
+  evidence required by [TDD.md](../TDD.md). For the selected defensive
+  remediation playbook, verify the scope authorization, cited baseline
+  mechanism, observable assertions, isolation and current candidate receipt
+  against its [contract](../playbooks/defensive-remediation.md). Missing or
+  insufficient proof fails quality. Keep the ordinary RED→GREEN requirement
+  for other behavior changes.
 - **Lessons:** no violation of [LESSONS.md](../LESSONS.md) or of the
   recurring-lessons block in the prompt. A violation is a finding (record it,
   §Observe)

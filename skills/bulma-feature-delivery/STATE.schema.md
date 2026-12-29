@@ -34,6 +34,7 @@ done_report | escalated
 | `work_kind` | feature \| bug \| regression \| chore \| spike |
 | `playbook` | Selected id from playbooks.json; missing on older runs selects once from recorded intent |
 | `playbook_version` / `playbook_digest` | Frozen catalog version and selected contract digest; reconcile drift on resume |
+| `defensive_baseline_digest` | Required for defensive remediation. Record from the successful pre-edit check and preserve through retries |
 | `verification_recipe` | Existing project-local recipe path, or empty; see bulma-host VERIFICATION.md |
 | `path` | full_feature \| debug_fix \| light_change |
 | `risk` | low \| normal \| elevated |

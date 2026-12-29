@@ -19,8 +19,10 @@ Then the orchestrator runs **ci_watch** if a PR/MR exists.
    If an older or resumed attempt lacks a required scoped result, return to
    tester before publishing.
    Recheck the selected playbook with `scripts/playbook.py check`. Required
-   task proof cannot be waived by an optional-step skip. Investigation never
-   enters this node.
+   task proof cannot be waived by an optional-step skip. For defensive
+   remediation, pass the fresh `--environment <fingerprint>` and verify the
+   corrected-behavior command is in the publication tester plan.
+   Investigation never enters this node.
 2. `git branch --show-current` must not be `main` or `master`. Fail the node if it is.
    Branch == tracker branch if set.
 3. Forge from [PRODUCT.md](../PRODUCT.md). `github` → `gh`. `gitlab` → `glab`. `git` → push only, no PR (`done_local` unless the user insisted).

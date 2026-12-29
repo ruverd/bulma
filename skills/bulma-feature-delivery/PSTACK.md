@@ -22,7 +22,7 @@ delivery; optional interview skills are not part of the default context.
 | `grill-with-docs` | explicit design interview | Optional when the user requests deeper exploration. Routine delivery uses [GRILL.md](GRILL.md) alone. |
 | `to-prd` | `spec` | Synthesize only. Write local `SPEC.md`. Do **not** publish a PRD to the tracker. |
 | `to-issues` | `tickets` | Vertical slices into local `TICKETS.md`. Do **not** create tracker issues here. [BLOCKERS.md](BLOCKERS.md) is the only tracker-create path. |
-| `tdd` + this graph's [TDD.md](TDD.md) | `implement` | Iron law wins. Do not skip RED because bundled `tdd` says the path is expensive. |
+| `tdd` + this graph's [TDD.md](TDD.md) | `implement` | Follow the graph's TDD evidence contract. Cost alone never waives RED. |
 | `diagnose` | `diagnose` | Root cause. No product fix in this node. |
 | `kevin` | all chat | Always. English. [VOICE.md](VOICE.md) |
 | `how` | grill, diagnose | Only a named subsystem gap; one pass, no swarm. |

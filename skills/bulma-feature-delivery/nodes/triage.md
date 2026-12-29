@@ -35,6 +35,9 @@ Do not implement. Do not debug in depth (that is **diagnose** on path debug_fix)
    takes the read-only edge before scope or delivery routing. Performance and
    refactoring keep the path appropriate to their actual change; their proof
    requirements do not remove graph gates.
+   Apply the explicit eligibility in the
+   [defensive remediation contract](../playbooks/defensive-remediation.md)
+   before setting `debug_fix` and `elevated` for that playbook.
 10. Write STATE + Decisions.
 
 ## Output

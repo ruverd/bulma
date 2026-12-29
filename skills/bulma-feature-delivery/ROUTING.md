@@ -31,6 +31,10 @@ If the ticket is both a bug and a redesign: DECIDE `debug_fix` when the AC is "r
 
 `debug_fix` never skips root cause. If diagnose finds a missing feature, re-route to `full_feature` (grill).
 
+Explicitly bounded [defensive remediation](playbooks/defensive-remediation.md)
+uses `debug_fix` and elevated risk. Its diagnosis and TDD use the cited static
+baseline and corrected-behavior verification defined by that contract.
+
 `light_change` still TDD if behavior changes. If you cannot write a failing test, upgrade the path yourself (DECIDE). Do not ASK to upgrade.
 
 ## Risk
@@ -86,7 +90,7 @@ Use when: new feature, multi-file design still open. Auth/billing/contract as **
 ### `debug_fix`
 
 ```
-triage → diagnose → one ticket (RED repro) → implement → blast → quality → review → tester
+triage → diagnose → one regression ticket → implement → blast → quality → review → tester
        → evidence → shipper → ci_watch
 ```
 
@@ -117,7 +121,7 @@ requires a delivery request. Do not convert a read-only question into a fix.
 | diagnose | no | **required** | no |
 | spec + tickets | yes | one ticket | one ticket |
 | plan_critic | skip if `risk=low`; else yes | no | no |
-| TDD | yes | yes (repro test) | if behavior |
+| TDD | yes | yes (selected playbook's evidence) | if behavior |
 | review | yes | yes | yes |
 | tester | yes | yes | yes |
 | evidence | yes | yes | yes |
