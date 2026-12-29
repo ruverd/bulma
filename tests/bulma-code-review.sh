@@ -929,14 +929,15 @@ assert 'needs human' not in (root / 'scripts/gate.py').read_text()
 for node in ('pass_decision', 'gates', 'verdict', 'publish'):
     assert 'PREFLIGHT.md' in (root / f'nodes/{node}.md').read_text(), node
 publish = (root / 'nodes/publish.md').read_text()
-assert publish.index('PREFLIGHT.md') < publish.index('-X POST')
+assert publish.index('PREFLIGHT.md') < publish.index('python3 scripts/publish.py')
 assert '## ✅ Approved:' not in publish.split('```markdown', 1)[1].split('```', 1)[0]
-assert 'reviews/$REVIEW_ID' in publish
+assert 'JSON receipt' in publish and 'commit_id' in publish
 review = (root / 'nodes/review.md').read_text()
 assert '{ success, data }' in review and 'cause_path' in review
 assert 'Uncertainty about a major or a nit disappears' not in review
 assert 'keeps its severity' in review
-assert 'gate.py' in publish and '&& gh api "repos/$REPO/pulls/$PR/reviews"' in publish
+assert 'gate.py' in publish and 'scripts/publish.py' in publish
+assert '--payload "$PAYLOAD"' in publish and '--defer-body "$BODY"' in publish
 assert 'dismissals' in preflight and 'Retire my stale approval' in preflight
 critic = (root / 'nodes/critic.md').read_text()
 assert 'critic=failed' in critic and 'still publish' not in critic
@@ -1087,6 +1088,7 @@ ok no-project-knowledge
 echo "all passed"
 
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_review_snapshot.py"
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_review_publish.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_review_batches.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_verified_review_scope.py"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_contract_leads.py"

@@ -13,7 +13,7 @@ Reads the preflight cache in --dir and the review payload, then exits:
 The only verdicts are APPROVE, REQUEST_CHANGES and DEFER. A change request
 someone dismissed is no longer open and does not block.
 
-Run it as `gate.py ... && gh api .../reviews -X POST --input "$PAYLOAD"`.
+`publish.py` runs this gate before sending a review or deferral.
 A failed read does not pass an APPROVE. It is not a Deferred comment.
 """
 from __future__ import annotations

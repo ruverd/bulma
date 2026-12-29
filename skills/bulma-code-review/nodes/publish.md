@@ -9,7 +9,7 @@ This lookup does not change the bound finding, severity, verdict or artifact
 count.
 
 Run [PREFLIGHT.md](../references/PREFLIGHT.md) immediately before POST, including
-promotion and any retry. A changed head returns to review; refresh room and
+promotion and any retry that could write. A changed head returns to review; refresh room and
 CI evidence too. Use the same checked SHA in `commit_id`, STATE and the marker.
 Never approve while body or inline comments raise a Critical/High.
 Pending CI returns to **wait_ci** without POST, even with findings or `--force`.
@@ -24,18 +24,17 @@ reporting a verdict or a `review_pending` deferral.
 One atomic call. Put every material finding from the final bound ledger in
 the body. Findings with valid patch anchors can also get inline comments.
 
-Never call the reviews endpoint on its own. The gate and the POST are one
-command, so an APPROVE the gate rejects is never sent:
+Use `scripts/publish.py` for both verdicts and Deferred comments. The exact
+payload must pass `gate.py` before publication.
 
 ```bash
 PAYLOAD=$(mktemp /tmp/bulma-review-XXXX.json)   # session scratchpad if one is set
 # {"commit_id","event":"APPROVE|REQUEST_CHANGES","body":"...","comments":[{"path","line","side":"RIGHT","body"}]}
-python3 scripts/gate.py --dir "$REVIEW_DIR" --payload "$PAYLOAD" --me "$ME" \
-  --head "$HEAD_SHA" --ledger "$REVIEW_DIR/bound.json" \
-  && gh api "repos/$REPO/pulls/$PR/reviews" -X POST --input "$PAYLOAD"
+python3 scripts/publish.py --repo "$REPO" --pr "$PR" --dir "$REVIEW_DIR" \
+  --payload "$PAYLOAD" --me "$ME" --head "$HEAD_SHA" --ledger "$REVIEW_DIR/bound.json"
 ```
 
-In the complete-coverage workflow, add `--checkout "$CHECKOUT"` to the gate
+In the complete-coverage workflow, add `--checkout "$CHECKOUT"` to the command
 and pass the same `--prior-dir` used for legacy adoption, if applicable.
 Copy the planner's `review_scope`, `diff_base` and `from` marker fields
 verbatim, along with the selected pass and risk. The gate recomputes
@@ -203,14 +202,13 @@ A caller can send `limit=100000` and the handler loads every row. Clamp it at th
 
 ### DEFER — issue comment, never a review
 
-Use the same scope arguments with `gate.py --defer-body` after a completed
+Use the same scope arguments with `publish.py --defer-body` after a completed
 scoped review. A pre-diff deferral uses `pass=none` without scope marker fields.
 
 ```bash
 BODY=$(mktemp /tmp/bulma-defer-XXXX.md)
-python3 scripts/gate.py --dir "$REVIEW_DIR" --defer-body "$BODY" --me "$ME" \
-  --head "$HEAD_SHA" --ledger "$REVIEW_DIR/bound.json" \
-  && gh api "repos/$REPO/issues/$PR/comments" -F body=@"$BODY"
+python3 scripts/publish.py --repo "$REPO" --pr "$PR" --dir "$REVIEW_DIR" \
+  --defer-body "$BODY" --me "$ME" --head "$HEAD_SHA" --ledger "$REVIEW_DIR/bound.json"
 ```
 
 Same template. A DEFER does not dismiss my standing approval
@@ -228,19 +226,30 @@ error: those DEFERS come after the diff was reviewed. Under `### ❓ Open`, name
 checks with log links (max 8), the draft or conflict, the files you could not
 Never call `gh pr review` on a DEFER.
 
+### Rate limits and recovery
+
+The publisher tries REST first. It uses GraphQL for a verified primary REST
+quota rejection only, after verifying the live PR, posting account and
+GraphQL quota. A secondary limit returns the failure and any `Retry-After`.
+The normal preflight and publication gate apply on both paths.
+
+Keep `$BULMA_HOME/github-publications.sqlite3` on the persistent review host
+and shared across its review workers. It reserves each publication before
+the first write. If the result is ambiguous, a retry of the same publication
+only looks for the exact saved artifact on GitHub. If the artifact is still
+unconfirmed, retain the reservation and report the publication as unverified.
+Do not send directly or clear a reservation because of a timeout.
+
 ### Post-verify
 
-```bash
-gh api "repos/$REPO/pulls/$PR/reviews/$REVIEW_ID" --jq '{user: .user.login, state, commit_id, body}'
-gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid
-```
+Read the posted ID, URL, author and saved body from the JSON receipt.
+For reviews, compare the receipt's `commit_id` to `reviewed_sha`. Check the
+live head with `gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid`.
+A concurrent push makes the review stale. Report it in the private job report
+and review the new head. Do not dismiss the approval unless that review posts
+REQUEST_CHANGES for a code defect.
 
-`REVIEW_ID` comes from the POST response, never from the last review in a list.
-Compare `commit_id` and the live head with `reviewed_sha`. A concurrent push
-makes this review stale. Report it in the private job report and review the new head. Do not dismiss the approval unless that review posts REQUEST_CHANGES for a code defect.
-
-Read back the saved body and verify both attribution rows match this pass.
-For DEFER, read back the saved issue comment body and apply the same check.
-Repair missing or incorrect attribution before reporting publication complete.
-DEFER: print the comment URL instead. `--dry-run`: print the payload, post nothing,
-and label the chat summary `DRY-RUN`.
+Verify both attribution rows in the saved body before reporting the publication
+complete. Repair missing or incorrect attribution on the existing artifact.
+For DEFER, report the comment URL. For `--dry-run`, print the payload and label
+the chat summary `DRY-RUN`.
