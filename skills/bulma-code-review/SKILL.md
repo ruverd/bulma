@@ -92,7 +92,7 @@ CI that cannot be read is `unverified`: review continues, and the artifact says 
     checkout. Inspect changed scripts and configuration before executing them.
     Follow [EVIDENCE.md](references/EVIDENCE.md) for test and rollout proof.
 17. **The gate script decides, not memory.** Every review POST runs as
-    `scripts/gate.py ... && gh api .../reviews` ([nodes/publish.md](nodes/publish.md)).
+    `scripts/publish.py` ([nodes/publish.md](nodes/publish.md)).
     Exit 1 → do not APPROVE (REQUEST_CHANGES for a defect, DEFER for CI).
     Exit 4 → DEFER `reason=review_pending`, linking the open change request
     or thread. Exit 5 → DEFER `reason=ci_unknown`, CI `not verified
