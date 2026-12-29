@@ -49,7 +49,10 @@ the code must respect; name the ones you applied.
 
 ## Steps (TDD)
 
-1. RED → verify fail → GREEN → verify pass → refactor
+1. Follow the evidence sequence in [TDD.md](../TDD.md) for the selected
+   playbook. For defensive remediation, use the injected static baseline,
+   write the assertions before editing product code, and run them on the
+   corrected tree only.
 2. Record `## TDD evidence` in STATE (or return evidence for the parent to write)
 3. Update files_touched for the ticket
 4. Quick self-review; **does not** replace the reviewer subagent
@@ -88,7 +91,7 @@ No Figma and no concrete refs → `NEEDS_CONTEXT` / not `DONE`.
 
 ## Hard rules
 
-- **Forbidden** production code before RED.
+- **Forbidden** product edits before the baseline required by [TDD.md](../TDD.md).
 - **Forbidden** implementing another ticket "while I am here".
 - **Forbidden** merge / PR / force-push.
 - Before commit, `git branch --show-current` must not be `main` or `master`. Fail the node if it is.

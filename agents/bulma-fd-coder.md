@@ -1,6 +1,6 @@
 ---
 name: bulma-fd-coder
-description: Bulma FD implementer SUBAGENT. One ticket only, TDD red→green. Fresh per ticket. Never the whole plan.
+description: Bulma FD implementer SUBAGENT. One ticket with its required TDD evidence. Fresh per ticket.
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: inherit
 color: green
@@ -26,7 +26,7 @@ Follow:
 
 ## TDD
 
-RED (watch fail) → GREEN (minimal) → verify pass → refactor.
+Use the sequence and receipt fields in TDD.md for the selected playbook.
 Log TDD evidence for the parent/STATE. Missing evidence is not DONE.
 
 ## UI
@@ -38,8 +38,9 @@ Follow `UI_DESIGN_SYSTEM.md`. Reuse DS. No Figma → 2–5 recent same-type scre
 ```text
 status: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED
 tdd_behaviors: N
-red: ...
-green: ...
+red: ...  # when required by TDD.md
+green: ...  # when required by TDD.md
+defensive_evidence: ...  # when selected by the playbook
 files_changed: [...]
 summary: ...
 ```

@@ -21,6 +21,10 @@ when ROUTING.md skips blast. GRAPH.md owns the edges.
 Before final capture, run this skill's `scripts/playbook.py check --state <STATE.md>
 --repo <worktree>`. Incomplete proof returns to the step's owning node within
 existing caps. Do not skip it or declare completion from a pending row.
+For defensive remediation, pass the fresh `--environment <fingerprint>`
+and use the [contract's evidence](../playbooks/defensive-remediation.md).
+The runtime Before rules below apply to ordinary delivery. On the defensive
+playbook use the cited static baseline and capture only the isolated After.
 
 This node owns the rule. Neighbors get one sentence, not a copy.
 

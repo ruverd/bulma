@@ -1,5 +1,13 @@
 # TDD
 
+For `playbook: defensive-remediation`, follow the
+[defensive evidence contract](playbooks/defensive-remediation.md). Capture
+and validate the static baseline and write the assertions before product edits.
+Execute those assertions only on the corrected tree. In `## TDD evidence`,
+record the selected playbook, baseline pointer, test name and seam, candidate
+proof pointer, and receipt exit code. Label the baseline as source evidence.
+The RED → GREEN rule below governs other behavior changes.
+
 Bundled `tdd` + this iron law. **No production code before a failing test** on a **confirmed seam**.
 
 Bundled `tdd` may say "skip when the path is expensive". **Ignore that skip** on a behavior change. Write the failing test or upgrade the path (DECIDE). Do not ASK to skip TDD.

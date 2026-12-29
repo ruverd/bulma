@@ -123,6 +123,11 @@ Read the applicable selected playbook contract and complete its tester-owned
 proof rows. Read the content of each proof against acceptance; file existence
 alone is insufficient. Refactoring runs the equivalence helper on captured
 before/after receipts. Performance checks counts, spread and limiter evidence.
+Defensive remediation runs only the isolated checks of corrected behavior
+described in its [contract](../playbooks/defensive-remediation.md). Put the
+synthetic command in the required tester plan, capture its actual results on
+the reviewed tree, then run the full playbook check with the current
+environment fingerprint. Missing or stale proof fails this tester gate.
 Use the project verification recipe when discovered in STATE, following
 [bulma-host VERIFICATION.md](../../bulma-host/VERIFICATION.md). Recipe execution
 does not start a second QA or override the configured QA provider.

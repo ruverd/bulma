@@ -27,6 +27,7 @@ work_kind: ""
 playbook: ""
 playbook_version: ""
 playbook_digest: ""
+defensive_baseline_digest: ""
 verification_recipe: ""
 path: ""
 risk: ""
@@ -184,6 +185,8 @@ Keep its identity in frontmatter. Record proof paths here only, not in a second 
   - test:
   - red:
   - green:
+For defensive-remediation, record the baseline and candidate proof pointers, test
+name and seam, and receipt exit code using TDD.md.
 -->
 
 ## Context whitelist notes

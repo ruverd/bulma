@@ -6,6 +6,14 @@ For `playbook: investigation`, follow its cited-answer contract and finish with
 the playbook check and `done_report`. Do not produce a fix ticket or dispatch an
 implementer. For performance, read the selected measurement contract first.
 
+For `playbook: defensive-remediation`, follow its
+[static-baseline contract](../playbooks/defensive-remediation.md). Use source-only
+inspection and produce one bounded ticket with a corrected-behavior test plan.
+Hand off only after the pre-edit playbook check succeeds. End this node once
+the ticket and static baseline are recorded.
+
+## Ordinary runtime diagnosis
+
 Bundled `diagnose`: reproduce → minimise → hypothesise → instrument → (stop).
 
 Hard / no playbook: bundled `figure-it-out` Phase A–C, then hand a single fix slice to implement.

@@ -72,9 +72,9 @@ branch: `git checkout -b feature/<id-lowercase>` from `origin/main` if
 the name is free, else check that name out. Do not open the PR from
 `{login}/<id>`.
 
-If a UI route already exists, capture Before after this worktree exists
-and before the first RED
-([evidence.md](../bulma-feature-delivery/nodes/evidence.md)).
+After triage, follow the selected playbook's
+[Before evidence](../bulma-feature-delivery/nodes/evidence.md). For an ordinary
+existing UI route, capture Before in this worktree before the first RED.
 
 `git fetch origin` before creating any branch or worktree.
 

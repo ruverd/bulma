@@ -11,6 +11,10 @@
       {"id": "mechanism", "node": "diagnose", "required": true},
       {"id": "same-surface-proof", "node": "tester", "required": true}
     ]},
+    "defensive-remediation": {"contract": "playbooks/defensive-remediation.md", "steps": [
+      {"id": "static-baseline", "node": "diagnose", "required": true},
+      {"id": "corrected-behavior", "node": "tester", "required": true}
+    ]},
     "feature": {"contract": "playbooks/feature.md", "steps": [
       {"id": "acceptance", "node": "tickets", "required": true},
       {"id": "behavior-proof", "node": "tester", "required": true},

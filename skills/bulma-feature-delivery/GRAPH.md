@@ -65,7 +65,7 @@ are nodes (subagents where the adapter says so).
 | plan_critic | pass or skip, delivery_mode=delivery | **implement** (first unblocked ticket) |
 | plan_critic | revise + loops left | apply on main, **plan_critic** |
 | plan_critic | revise + loops exhausted | DECIDE residuals; take the settled **implement** or **stack** edge, or **escalate** if every path is a guess |
-| diagnose | root cause + fix slice | **implement** (one ticket) |
+| diagnose | root cause + fix slice + required baseline verified | **implement** (one ticket) |
 | diagnose | this is a feature | re-route **grill** |
 | diagnose | ASK needed | `waiting_user` |
 | implement | DONE, not light_change or risk=elevated | **blast** |
