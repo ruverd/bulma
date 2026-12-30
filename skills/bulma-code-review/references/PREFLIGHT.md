@@ -194,6 +194,13 @@ from an aggregate job that ran while its tests skipped, or from rollup
 `SUCCESS` alone. Review-bot *statuses* are excluded from CI; their
 *comments* remain review evidence above.
 
+When a red rollup comes entirely from optional GitHub Actions jobs, match
+each failed or cancelled check to the exact Actions job URL, name and
+conclusion for this head. Ignore only those corroborated outcomes when
+evaluating CI. A successful build/test job still supplies execution evidence.
+Missing or inconsistent Actions evidence leaves approval unverified. Other
+failed commit statuses and required checks still gate independently.
+
 An explicitly optional, pending `AI QA readiness (#<PR>)` status may be the
 sole non-green context. An optional pending `AI QA` status or the optional
 `Agent label` workflow's cancelled `label` job can also qualify when the same

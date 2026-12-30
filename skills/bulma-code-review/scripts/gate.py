@@ -309,6 +309,75 @@ def sole_advisory(rollup: dict[str, Any], contexts: list | None) -> str | None:
     return advisory
 
 
+def optional_actions_rollup(rollup: dict[str, Any], contexts: list | None) -> tuple[dict, str] | None:
+    """Identify optional GitHub Actions failures by their concrete job URLs."""
+    if rollup_state(rollup) != "FAILURE":
+        return None
+    failed = {}
+    state = "SUCCESS"
+    for node in contexts or []:
+        if node.get("__typename") == "StatusContext":
+            if node.get("state") == "SUCCESS":
+                continue
+            if not node["isRequired"] and node.get("state") in {"PENDING", "EXPECTED"}:
+                state = "PENDING"
+                continue
+            return None
+        if node.get("__typename") != "CheckRun" or not node.get("name"):
+            return None
+        status, conclusion = node.get("status"), node.get("conclusion")
+        if status == "COMPLETED" and conclusion == "SUCCESS":
+            continue
+        if node["isRequired"]:
+            return None
+        if status in {"QUEUED", "IN_PROGRESS", "PENDING", "REQUESTED", "WAITING"}:
+            state = "PENDING"
+            continue
+        if status == "COMPLETED" and conclusion in {"SKIPPED", "NEUTRAL"}:
+            continue
+        app = ((node.get("checkSuite") or {}).get("app") or {}).get("slug")
+        url = node.get("detailsUrl") or ""
+        if (status != "COMPLETED" or str(conclusion).lower() not in FAILED - {"stale"}
+                or app != "github-actions" or url in failed
+                or not re.fullmatch(rf"https://github\.com/{re.escape(rollup['repo'])}/actions/runs/\d+/job/\d+", url)):
+            return None
+        failed[url] = (node["name"], conclusion.lower())
+    return (failed, state) if failed else None
+
+
+def without_optional_failures(actions: dict[str, Any], head: str, failed: dict) -> dict[str, Any] | None:
+    """Filter only outcomes corroborated by the exact-head Actions job records."""
+    runs = actions.get("runs")
+    if actions.get("error") or actions.get("head") != head or not isinstance(runs, list) or len(runs) >= 100:
+        return None
+    remaining = dict(failed)
+    verified_runs = []
+    for run in runs:
+        if not isinstance(run, dict) or run.get("headSha") != head or run.get("jobs_error"):
+            return None
+        if not isinstance(run.get("jobs"), list):
+            return None
+        jobs = []
+        matched = False
+        for job in run["jobs"]:
+            if not isinstance(job, dict):
+                return None
+            if job_kind(job.get("status"), job.get("conclusion")) != "failure":
+                jobs.append(job)
+                continue
+            url = job.get("url") or ""
+            if (not run.get("url") or not url.startswith(run["url"] + "/job/")
+                    or remaining.pop(url, None) != (job.get("name"), job.get("conclusion"))):
+                return None
+            matched = True
+        if job_kind(run.get("status"), run.get("conclusion")) == "failure":
+            if not matched:
+                return None
+            run = {**run, "conclusion": "neutral"}
+        verified_runs.append({**run, "jobs": jobs})
+    return None if remaining else {**actions, "runs": verified_runs}
+
+
 def classify_ci(actions: dict[str, Any], rollup: dict[str, Any], advisory=None) -> str:
     state = rollup_state(rollup)
     if state in {"FAILURE", "ERROR"} and not advisory:
@@ -426,6 +495,16 @@ def ci(root: Path, head: str, *, preflight: bool = False) -> dict[str, Any]:
     if rollup.get("head") and rollup.get("head") != head and not rollup.get("error"):
         reasons.append(f"status check rollup is not for {head}")
         rollup = {**rollup, "error": "head mismatch"}
+    reported_rollup = rollup.get("state")
+    optional_failures = optional_actions_rollup(rollup, contexts)
+    if optional_failures:
+        ignored, state = optional_failures
+        verified_actions = without_optional_failures(actions, head, ignored)
+        if verified_actions is None:
+            return {"ci_overall": "unverified", "rollup": reported_rollup,
+                    "reasons": ["CI not verified (tooling): optional failures could not be reconciled with Actions"]}
+        actions = verified_actions
+        rollup = {**rollup, "state": state}
     advisory = sole_advisory(rollup, contexts) if rollup_state(rollup) in ("PENDING", "FAILURE") else None
     overall = classify_ci(actions, rollup, advisory)
     advisory_passed = advisory and overall == "success"
@@ -466,7 +545,7 @@ def ci(root: Path, head: str, *, preflight: bool = False) -> dict[str, Any]:
         state = "failing" if overall == "failure" else "pending"
         overall = "unverified"
         reasons.insert(0, f"CI not verified (tooling): no verified {state} required GitHub check")
-    result = {"ci_overall": overall, "rollup": rollup.get("state"), "reasons": reasons}
+    result = {"ci_overall": overall, "rollup": reported_rollup, "reasons": reasons}
     if advisory_passed and overall == "success":
         result["advisory_check"] = advisory
         if rollup_state(rollup) == "PENDING":

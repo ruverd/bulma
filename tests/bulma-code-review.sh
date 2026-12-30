@@ -966,6 +966,41 @@ for conclusion in ("CANCELLED", "FAILURE"):
 red_status = {**qa, "context": "External verification", "state": "ERROR"}
 assert decision([red_status], "ERROR", preflight=True)["ci_overall"] == "unverified"
 assert decision([{**red_status, "isRequired": True}], "ERROR", preflight=True)["ci_overall"] == "failure"
+
+# Platform #1142 kept both the cancelled and successful attempts visible.
+# Match each optional outcome to its exact Actions job before certifying CI.
+preview_run = "https://github.com/EmpathMSP/platform/actions/runs/52817338489"
+preview_job = preview_run + "/job/163494007503"
+preview_retry = "https://github.com/EmpathMSP/platform/actions/runs/52817499371"
+preview_retry_job = preview_retry + "/job/163494701493"
+preview = {**label, "id": "preview", "name": "Build preview UI", "detailsUrl": preview_job,
+           "checkSuite": {"app": {"slug": "github-actions"},
+                          "workflowRun": {"workflow": {"name": "Preview PR"}}}}
+retry = {**preview, "id": "preview-retry", "conclusion": "SUCCESS", "detailsUrl": preview_retry_job}
+retry_run = {**run, "name": "Preview PR", "workflowName": "Preview PR", "url": preview_retry,
+             "jobs": [{"name": retry["name"], "url": preview_retry_job,
+                       "status": "completed", "conclusion": "success"}]}
+for conclusion in ("CANCELLED", "FAILURE"):
+    failed = {**preview, "conclusion": conclusion}
+    old_job = {"name": preview["name"], "url": preview_job, "status": "completed", "conclusion": conclusion.lower()}
+    old_run = {**retry_run, "url": preview_run, "jobs": [old_job], "conclusion": conclusion.lower()}
+    evidence = {**actions, "runs": [run, old_run, retry_run]}
+    for preflight in (False, True):
+        result = decision([failed, retry], "FAILURE", actions_data=evidence, preflight=preflight)
+        assert result == {"ci_overall": "success", "rollup": "FAILURE", "reasons": []}, result
+    result = subprocess.run([sys.executable, "-B", script, "--publication-ci", "--dir", folder,
+                             "--head", head, "--me", "tester"], check=False, capture_output=True)
+    assert result.returncode == 0 and json.loads(result.stdout)["ci_overall"] == "success"
+
+    assert decision([{**failed, "isRequired": True}, retry], "FAILURE",
+                    actions_data=evidence)["ci_overall"] == "failure"
+    assert decision([failed, retry], "FAILURE", actions_data={**actions, "runs": [old_run]})["ci_overall"] == "unknown"
+    assert decision([failed, retry], "FAILURE", actions_data={**actions, "runs": [run, retry_run]})["ci_overall"] == "unverified"
+    wrong_url = {**old_run, "jobs": [{**old_job, "url": preview_run + "/job/42"}]}
+    assert decision([failed, retry], "FAILURE",
+                    actions_data={**actions, "runs": [run, wrong_url, retry_run]})["ci_overall"] == "unverified"
+    assert decision([failed, {**qa, "state": "FAILURE"}, retry], "FAILURE",
+                    actions_data=evidence)["ci_overall"] == "failure"
 PYTHON
 reset_evidence
 ok gate-advisory-ci-with-required-execution
