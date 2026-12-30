@@ -153,7 +153,18 @@ at all. Follow up if `gh run list` is truncated at the limit. For a synthetic
 PR merge SHA, prove the run belongs to this exact PR head; otherwise CI is
 unknown.
 
-`ci_overall=success` requires actual build/test execution for this head and
+Before inspecting the diff, run `gate.py --ci-only`. A pre-review
+`ci_red` requires a concrete failed or cancelled check that GitHub marks
+required for this PR. Use the paginated check contexts tied to the repository,
+PR, head and base branch. Reuse GitHub's requirement flag on each record so that
+requirements are never inferred from workflow names, job names, another
+provider's same-name check or the aggregate rollup. Pending required checks
+allow inspection and retain analysis while waiting. Optional failures,
+unverified requirement evidence and absent build/test execution also allow
+inspection. The gate rechecks the required-check evidence before publishing a
+pre-review `ci_red` comment.
+
+For approval, `ci_overall=success` requires actual build/test execution for this head and
 success for every required check. A non-green rollup blocks unless the
 complete, PR-bound context list proves one of the advisory cases below. Empty
 runs, only bot jobs, skipped or
@@ -174,9 +185,10 @@ job may be skipped. A required check, a failed QA status, an additional
 unexplained blocker or missing build/test proof still blocks. Acceptance
 evidence and merge guidance are evaluated separately.
 
-`ci_overall=unverified` means Actions and the rollup could not be read
-(HTTP 403 or any other read failure on both). Continue the review. Do not
-defer solely because of that read failure. The CI row says `not verified (tooling)`.
+`ci_overall=unverified` can mean Actions and the rollup could not be read
+(HTTP 403 or any other read failure on both). In preflight it also covers a red
+signal without verified required-check failure. Continue the review. For a
+read failure, the CI row says `not verified (tooling)`.
 Never APPROVE. A clean diff is a DEFER with `reason=ci_unknown`.
 If Actions could be read, use them even when the rollup query failed. If
 Actions could not be read and the rollup state is `FAILURE` or `PENDING`,

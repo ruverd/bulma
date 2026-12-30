@@ -632,7 +632,20 @@ json.dump({"head": head, "error": None, "runs": [
 PY
 blocked_with 'build/test check failure' || fail "gate: a failed check blocks even out of scope"
 write_payload DEFER 'pass=none blockers=0 majors=0 mediums=0 reason=ci_red open=-'
-[[ "$(defer_gate)" == 0 ]] || fail "gate: blocking CI must allow a pre-review deferral"
+[[ "$(defer_gate)" == 1 ]] || fail "gate: an Actions failure alone must not authorize a pre-review deferral"
+cat >"$EV/snapshot.json" <<EOF
+{"repo":"owner/repo","pr":9,"head":"$HEAD","base_ref":"release"}
+EOF
+cat >"$EV/rollup.json" <<EOF
+{"repo":"owner/repo","pr":9,"head":"$HEAD","base_ref":"release","state":"FAILURE",
+ "totalCount":1,"contexts":[{"id":"check","__typename":"CheckRun","name":"build-and-test",
+                            "status":"COMPLETED","conclusion":"FAILURE","isRequired":true}]}
+EOF
+[[ "$(defer_gate)" == 0 ]] || fail "gate: a verified required failure must allow a pre-review deferral"
+write_payload DEFER 'pass=none blockers=0 majors=0 mediums=0 reason=ci_unknown open=-'
+[[ "$(defer_gate)" == 1 ]] || fail "gate: ci_unknown requires a completed review"
+rm "$EV/snapshot.json"
+echo '{"state":"SUCCESS"}' >"$EV/rollup.json"
 echo '{"scope":"unknown"}' >"$EV/ci-scope.json"
 write_payload APPROVE "$CLEAN"
 python3 - "$EV/actions.json" "$HEAD" <<'PY'
@@ -878,13 +891,13 @@ run = {"workflowName": "CI", "name": "CI", "headSha": head, "status": "completed
        "conclusion": "success", "event": "pull_request", "jobs": jobs}
 actions = {"head": head, "runs": [run], "error": None}
 
-def decision(contexts, state="PENDING", actions_data=actions, statuses=None, **overrides):
+def decision(contexts, state="PENDING", actions_data=actions, statuses=None, preflight=False, **overrides):
     evidence = {"snapshot": identity, "statuses": [statuses or []], "actions": actions_data,
                 "rollup": {**identity, "state": state, "error": None,
                            "contexts": contexts, "totalCount": len(contexts), **overrides}}
     for name, value in evidence.items():
         (root / f"{name}.json").write_text(json.dumps(value))
-    return gate["ci"](root, head)
+    return gate["ci"](root, head, preflight=preflight)
 
 assert decision([qa])["ci_overall"] == "success"
 assert decision([{**qa, "isRequired": True}])["ci_overall"] == "pending"
@@ -913,6 +926,46 @@ decision([{**qa, "isRequired": True}])
 result = subprocess.run([sys.executable, "-B", script, "--ci-only", "--dir", folder,
                          "--head", head, "--me", "tester"], check=False, capture_output=True)
 assert result.returncode == 1 and json.loads(result.stdout)["ci_overall"] == "pending"
+
+# Same check name, distinct workflows and apps. Only GitHub's flag on the
+# concrete failing record authorizes deferral.
+required_green = {**label, "id": "required", "name": "Package", "conclusion": "SUCCESS",
+                  "isRequired": True, "checkSuite": {"app": {"slug": "build-provider"}}}
+optional = {**label, "id": "optional", "name": "Package",
+            "detailsUrl": "https://example.test/check/1",
+            "checkSuite": {"app": {"slug": "github-actions"},
+                           "workflowRun": {"workflow": {"name": "Build and publish"}}}}
+for conclusion in ("CANCELLED", "FAILURE"):
+    job = {**optional, "conclusion": conclusion}
+    assert decision([job, required_green], "FAILURE", preflight=True)["ci_overall"] == "unverified"
+    assert decision([job, required_green], "FAILURE")["ci_overall"] == "failure"
+    result = subprocess.run([sys.executable, "-B", script, "--ci-only", "--dir", folder,
+                             "--head", head, "--me", "tester"], check=False, capture_output=True)
+    assert result.returncode == 5 and json.loads(result.stdout)["ci_overall"] == "unverified"
+
+    required_red = {**job, "isRequired": True}
+    result = decision([required_red], "FAILURE", preflight=True,
+                      actions_data={**actions, "error": "403"})
+    assert result["ci_overall"] == "failure"
+    assert result["reasons"] == [
+        f"required check {conclusion.lower()}: "
+        "[Build and publish / Package (github-actions)](https://example.test/check/1)"
+    ]
+    assert decision([required_red], "FAILURE", preflight=True,
+                    base_ref="staging")["ci_overall"] == "unverified"
+    assert decision([required_red], "FAILURE", preflight=True,
+                    totalCount=2)["ci_overall"] == "unverified"
+    assert decision([required_red, required_red], "FAILURE", preflight=True)["ci_overall"] == "unverified"
+    assert decision([{**job, "isRequired": None}], "FAILURE", preflight=True)["ci_overall"] == "unverified"
+    assert decision([required_red], "FAILURE", preflight=True,
+                    head="b" * 40, actions_data={**actions, "error": "403"})["ci_overall"] == "unverified"
+
+    pending = {**required_green, "conclusion": None, "status": "IN_PROGRESS"}
+    assert decision([job, pending], "FAILURE", preflight=True)["ci_overall"] == "pending"
+
+red_status = {**qa, "context": "External verification", "state": "ERROR"}
+assert decision([red_status], "ERROR", preflight=True)["ci_overall"] == "unverified"
+assert decision([{**red_status, "isRequired": True}], "ERROR", preflight=True)["ci_overall"] == "failure"
 PYTHON
 reset_evidence
 ok gate-advisory-ci-with-required-execution

@@ -27,9 +27,9 @@ ROLLUP = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:String
  totalCount pageInfo { hasNextPage endCursor }
  nodes {
    __typename
-   ... on StatusContext { id context state isRequired(pullRequestNumber:$number) }
-   ... on CheckRun { id name status conclusion isRequired(pullRequestNumber:$number)
-     checkSuite { workflowRun { databaseId event workflow { name } } }
+   ... on StatusContext { id context state targetUrl isRequired(pullRequestNumber:$number) }
+   ... on CheckRun { id name status conclusion detailsUrl isRequired(pullRequestNumber:$number)
+     checkSuite { app { slug } workflowRun { databaseId event workflow { name } } }
    }
  }
  } } } } }

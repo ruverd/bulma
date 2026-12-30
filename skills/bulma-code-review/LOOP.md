@@ -6,11 +6,9 @@ watching CI. Re-read Actions runs and `statusCheckRollup.state` on the next wake
 
 ## Required checks
 
-`ci_overall` uses **required** checks only:
-
-- Build, test, lint and typecheck jobs from the repo's CI workflows, including
-  workflows named `Build`, `Playwright` or similar, not just a literal `CI`
-- Plus any check GitHub marks required on the branch
+`gate.py --ci-only` reports a failure only when GitHub marks a failing
+check or commit status required for the PR's target branch at the reviewed
+head. Workflow and job names identify execution evidence.
 
 An empty branch-protection required-check list does not waive build/tests.
 Inspect workflow branch/path filters and skipped job/step conditions; only
@@ -88,10 +86,9 @@ If CI is still pending, keep the wake and end the turn without posting.
 If green, cancel_wake, then resume verdict and publication with fresh preflight
 and gate.py. If Caller is bulma-reviewer, continue at diagnose → report.
 If required CI failed, cancel_wake and DEFER (reason=ci_red).
-If CI was read and is unknown, cancel_wake and DEFER (reason=ci_unknown).
-If CI could not be read (`ci_overall` unverified), do not DEFER.
-Publish the code verdict with CI `not verified (tooling)` and record the
-error in the private job report.
+If CI is unknown or unverified, cancel_wake and complete or reuse the code
+review. Evaluate publication with fresh evidence and record any read error
+in the private job report.
 If the PR is CLOSED or MERGED, cancel_wake and stop.
 Do not post while pending. Do not merge. Chat: `bulma-memory`. Apply Kevin for human-facing communication.
 ```
@@ -108,8 +105,8 @@ is a new SHA; wait or review that SHA, never the stale one).
 | pending, analysis valid | stop (keep the loop) |
 | pending, analysis invalid | review current inputs, retain analysis, keep loop |
 | success | delete loop, reuse valid analysis or **review**, then publish gates |
-| failure, or unknown after a successful CI read | delete loop, **defer** |
-| unverified (Actions and rollup unreadable) | delete loop, publish the code verdict, no Deferred comment |
+| failure | delete loop, **defer** for verified required CI failure |
+| unknown or unverified | delete loop, complete or reuse the code review, evaluate publication |
 | CLOSED / MERGED | delete loop, stop |
 
 ## Delete
