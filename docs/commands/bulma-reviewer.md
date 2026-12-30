@@ -36,8 +36,11 @@ Skill: [`../../skills/bulma-reviewer`](../../skills/bulma-reviewer).
 - `/reviewer` on the current branch’s PR
 - Envelope: `REVIEW_REQUEST`
 
-`--force` reviews while CI is red. Pending required CI permits pinned code review, then retains analysis and waits
-without posting. A CI completion event resumes when supported; otherwise a 5m wake.
+`--force` reviews while required CI is red. Pending required CI waits silently
+before diff collection and rechecks through the host wake or queue retry every
+five minutes.
+Use `--draft` to manually inspect a draft. Required CI and publication gates
+still apply.
 
 ## Graph
 
@@ -46,7 +49,7 @@ args or REVIEW_REQUEST
   → admit           idle → main; busy or 2+ PRs → worker+worktree
   → resolve
   → code_review     /bulma-code-review (spec-first, bind, high-risk critic)
-  → wait_ci?        retain analysis while CI runs, refresh gates before publishing
+  → wait_ci?        required CI pending before review, or CI pending at publication
   → diagnose        classify failures + mergeable
   → report          REVIEW_RESULT + pop if stacked
 ```

@@ -36,6 +36,8 @@ init | waiting_ci | reviewing | published | deferred | done
 | `reviewed_shas` | SHAs already reviewed, so a light pass knows the carry-forward |
 | `caller` | the graph that asked, when invoked over the bus |
 | `loop_id` | host `schedule_wake` id while `waiting_ci` ([LOOP.md](LOOP.md)) |
+| `ci_wait_stage` | `before_review` for required pending CI at intake, `publication` after a completed pass |
+| `allow_draft` | true only for an explicit manual `--draft` request; preserve it on the wake for that request |
 | `batches` | very large PRs only: batch count and ids still open; `-` otherwise ([nodes/batches.md](nodes/batches.md)) |
 | `risk` | from `scripts/classify-risk.py`; high enables the critic |
 | `critic` | whether the critic ran; `failed` on a high-risk run whose critic did not complete |
@@ -59,7 +61,7 @@ skip | ran | failed
 - One artifact per PR per pass. Re-running with an unchanged SHA and unchanged
   evidence does not duplicate an artifact. New concerns, changed acceptance evidence or an accepted waiver, a legacy marker needing
   revalidation, or a valid CI promotion can require a new verdict on that SHA.
-- `waiting_ci` never posts to the PR. It retains analysis, then revalidates on green.
+- `waiting_ci` never posts to the PR. Retain any completed analysis and revalidate it on wake.
 - A DEFER is recorded with its reason. It is not an APPROVE with caveats.
 
 Template: [templates/STATE.md](templates/STATE.md).

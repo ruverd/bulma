@@ -1,11 +1,11 @@
 # Node: code_review
 
 **Verb:** review
-Run **bulma-code-review** in full (`--force` if CI red). That engine
+Run **bulma-code-review** with the caller's explicit flags. That engine
 writes the spec-first `AC.md`, binds findings to the patch, and spawns
 the high-risk critic when `classify-risk.py` prints `high`. Do not spawn
 a second critic here.
-Pending required CI is **wait_ci**, not this node.
+Required CI pending at intake returns to **wait_ci** before any diff inspection.
 The engine's [preflight](../../bulma-code-review/references/PREFLIGHT.md) runs
 before review and publication. Read human and AI QA concerns before posting.
 AI QA `BLOCKED` (could not run) never blocks review. A status whose text
@@ -25,7 +25,8 @@ engine outcome to report, not something to retry. Do not dismiss our approval
 because a pass was blocked.
 Draft / conflict / CI-red DEFER is expected — keep going to diagnose.
 A CI-read failure: the engine reviews, then DEFERS `ci_unknown` unless it found a defect.
-The draft gate stays a DEFER.
+Manual `--draft` admits inspection subject to CI. A PR still in draft at
+publication gets the existing draft DEFER.
 
 After the engine publishes, fetch the PR's reviews, inline comments, and issue
 comments (`gh api repos/<repo>/pulls/<n>/reviews|comments`,

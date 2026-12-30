@@ -1031,7 +1031,7 @@ assert 'check-runs' not in collector and 'check-suites' not in collector
 fetch = (root / 'nodes/fetch.md').read_text()
 assert 'gh pr checks "$PR"' not in fetch and 'gh run view' in fetch
 gates = (root / 'nodes/gates.md').read_text()
-assert '| `isDraft` | DEFER, `reason=draft` |' in gates
+assert '| `isDraft` without manual `--draft` | DEFER, `reason=draft`, before fetching the diff |' in gates
 assert '| `ci_overall` = failure | DEFER, `reason=ci_red`' in gates
 assert 'ci_overall` = unverified' in gates and 'not a deferral' in gates
 for required in ('in_reply_to_id', 'DISMISSED',

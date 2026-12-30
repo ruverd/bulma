@@ -23,7 +23,7 @@ GitHub body into chat.
 | Findings | N blockers · N majors · N mediums · N nits · N dropped by self-verify · N dropped by bind |
 | Carried | N re-verified — N still reproduce, N resolved |
 | Coverage | 12/12 |
-| Posted | APPROVED \| CHANGES_REQUESTED \| DEFERRED — reason \| WAITING — loop <id> \| SKIPPED — reason \| DRY-RUN |
+| Posted | APPROVED \| CHANGES_REQUESTED \| DEFERRED — reason \| SKIPPED — reason \| DRY-RUN |
 ```
 
 Omit `Model` when identity is unavailable or ambiguous. With multiple reviewers,

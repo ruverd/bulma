@@ -6,7 +6,7 @@ that reads a diff.
 ### 0.1 Parse arguments → PR list
 
 Accept one or more of: PR URL, `owner/repo#N`, bare number (current repo), or empty
-(current branch → one PR). Flags (`--deep`, `--light`, `--dry-run`, `--force`) apply
+(current branch → one PR). Flags (`--deep`, `--light`, `--dry-run`, `--force`, `--draft`) apply
 to every PR in the batch.
 
 Normalize into an ordered list of `{REPO, PR}` pairs. Deduplicate by `repo#number`.

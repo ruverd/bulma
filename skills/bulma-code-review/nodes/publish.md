@@ -13,6 +13,9 @@ promotion and any retry that could write. A changed head returns to review; refr
 CI evidence too. Use the same checked SHA in `commit_id`, STATE and the marker.
 Never approve while body or inline comments raise a Critical/High.
 Pending CI returns to **wait_ci** without POST, even with findings or `--force`.
+A manually reviewed draft still receives a `reason=draft` deferral with the
+actual completed pass if it remains a draft at publication. Check the live
+draft state before posting.
 A retained analysis is never approval authorization; preflight and gate.py still run.
 For every deep or light pass, keep `behavior-checks.json` alongside the
 bound ledger. The review payload gate verifies the recorded head, cases,
@@ -219,8 +222,9 @@ change request or evidence-backed blocking concern. Report any outstanding
 acceptance evidence with the verdict and keep the merge hold in Merge guidance.
 Coverage, critic failure, a moved head and
 uncertainties never DEFER and never post a COMMENT review. The line under the header is a sentence, not a status code.
-Use "CI is still red on lint and typecheck, so I did not read the diff." only
-for a real pre-diff gate: draft, conflict, or CI that actually failed. Never
+For pre-review `ci_red`, state the outcome explicitly, for example
+"Code review was skipped because the required lint check failed." Use
+"was cancelled" when GitHub recorded a cancellation. Never
 write `I did not inspect the diff` for an open change request or a tooling
 error: those DEFERS come after the diff was reviewed. Under `### ❓ Open`, name the reason: failing
 checks with log links (max 8), the draft or conflict, the files you could not

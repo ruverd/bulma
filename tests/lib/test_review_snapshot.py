@@ -117,6 +117,97 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(rollup['error'], 'rollup changed during pagination')
         self.assertNotIn('contexts', rollup)
 
+    def test_required_pending_waits_before_diff_then_resumes_with_optional_pending(self):
+        pages = self.rollup_pages()
+        rollups = [page['data']['repository']['pullRequest']['commits']['nodes'][0]
+                   ['commit']['statusCheckRollup'] for page in pages]
+        required, optional = [rollup['contexts']['nodes'][0] for rollup in rollups]
+        for rollup in rollups:
+            rollup['state'] = 'PENDING'
+        required['state'] = optional['state'] = 'PENDING'
+
+        with (patch.object(m, 'pr', return_value=self.pr),
+              patch.object(m, 'gh', side_effect=self.response) as github,
+              patch.object(self, 'rollup_pages', return_value=pages)):
+            for force in (False, True):
+                github.reset_mock()
+                result = m.collect('o/r', 1, self.root, force=force)
+                self.assertEqual(result['ci_overall'], 'pending')
+                self.assertEqual(result['reasons'], ['required check pending: build'])
+                self.assertNotIn('diff_source', result)
+                self.assertFalse((self.root / 'snapshot.json').exists())
+                self.assertEqual(github.call_count, 1)
+                self.assertEqual(github.call_args.args[:2], ('api', 'graphql'))
+
+            gate_script = SCRIPT.with_name('gate.py')
+            command = [sys.executable, str(gate_script), '--dir', str(self.root),
+                       '--head', self.snapshot['head'], '--me', 'reviewer']
+            wait = subprocess.run([*command, '--ci-only'], capture_output=True, check=False)
+            self.assertEqual(wait.returncode, 1)
+            self.assertEqual(json.loads(wait.stdout)['ci_overall'], 'pending')
+
+            required['state'] = 'SUCCESS'
+            github.reset_mock()
+            resumed = m.collect('o/r', 1, self.root)
+            self.assertEqual(resumed['diff_source'], 'api')
+            self.assertTrue((self.root / 'snapshot.json').exists())
+            self.assertFalse((self.root / 'pre-review-ci.json').exists())
+            self.assertEqual(sum('application/vnd.github.diff' in ' '.join(call.args)
+                                 for call in github.call_args_list), 1)
+            intake = subprocess.run([*command, '--ci-only'], capture_output=True, check=False)
+            publication = subprocess.run([*command, '--publication-ci'], capture_output=True, check=False)
+            self.assertEqual(json.loads(intake.stdout)['ci_overall'], 'unverified')
+            self.assertEqual(json.loads(publication.stdout)['ci_overall'], 'pending')
+
+    def test_required_cancellation_collects_deferral_evidence_without_diff(self):
+        pages = self.rollup_pages()
+        for page in pages:
+            rollup = page['data']['repository']['pullRequest']['commits']['nodes'][0]['commit']['statusCheckRollup']
+            rollup['state'] = 'FAILURE'
+        check = pages[0]['data']['repository']['pullRequest']['commits']['nodes'][0]['commit'][
+            'statusCheckRollup']['contexts']['nodes'][0]
+        check.update(__typename='CheckRun', name='compile', status='COMPLETED', conclusion='CANCELLED')
+
+        with (patch.object(m, 'pr', return_value=self.pr),
+              patch.object(m, 'gh', side_effect=self.response) as github,
+              patch.object(self, 'rollup_pages', return_value=pages)):
+            result = m.collect('o/r', 1, self.root)
+            self.assertEqual(result['ci_overall'], 'failure')
+            self.assertEqual(result['reasons'], ['required check cancelled: compile'])
+            self.assertTrue((self.root / 'pre-review-ci.json').exists())
+            self.assertFalse((self.root / 'snapshot.json').exists())
+            self.assertEqual(github.call_count, 1)
+            self.assertEqual(m.collect('o/r', 1, self.root, force=True)['diff_source'], 'api')
+
+    def test_draft_opt_in_only_opens_draft_admission(self):
+        self.pr['draft'] = True
+        pages = self.rollup_pages()
+        rollup = pages[0]['data']['repository']['pullRequest']['commits']['nodes'][0]['commit']['statusCheckRollup']
+        required = rollup['contexts']['nodes'][0]
+        with (patch.object(m, 'pr', return_value=self.pr),
+              patch.object(m, 'gh', side_effect=self.response) as github,
+              patch.object(self, 'rollup_pages', return_value=pages)):
+            default = m.collect('o/r', 1, self.root, force=True)
+            self.assertEqual(default['defer_reason'], 'draft')
+            github.assert_not_called()
+
+            required['state'] = 'PENDING'
+            opted_in = m.collect('o/r', 1, self.root, draft=True)
+            self.assertEqual(opted_in['ci_overall'], 'pending')
+            self.assertFalse((self.root / 'snapshot.json').exists())
+
+            required['state'] = 'FAILURE'
+            self.assertEqual(m.collect('o/r', 1, self.root, draft=True)['ci_overall'], 'failure')
+            required['state'] = 'SUCCESS'
+            self.assertEqual(m.collect('o/r', 1, self.root, draft=True)['diff_source'], 'api')
+            self.assertTrue(json.loads((self.root / 'snapshot.json').read_text())['draft'])
+
+            self.pr['mergeable_state'] = 'dirty'
+            github.reset_mock()
+            conflict = m.collect('o/r', 1, self.root, draft=True, force=True)
+            self.assertEqual(conflict['defer_reason'], 'conflict')
+            github.assert_not_called()
+
     def test_collect_and_race(self):
         calls = []
 

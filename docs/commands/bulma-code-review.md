@@ -16,7 +16,7 @@ Skill: [`../../skills/bulma-code-review`](../../skills/bulma-code-review).
 - `/bulma-code-review https://github.com/org/repo/pull/99`
 - `/bulma-code-review 99 100` (two PRs → one worker each)
 - `/bulma-code-review` on the current branch
-- Flags: `--deep` `--light` `--dry-run` `--force`
+- Flags: `--deep` `--light` `--dry-run` `--force` `--draft`
 
 ## Invariants
 
@@ -48,9 +48,9 @@ Skill: [`../../skills/bulma-code-review`](../../skills/bulma-code-review).
     private job report. That list does not defer or block approval, and it is
     not written on the PR, including on light and promoted passes.
 
-Pending required CI allows code review first, then retains completed analysis
-locally during `wait_ci`. No PR artifact is posted while pending. Live gates
-run again before publication; changed inputs invalidate the retained analysis.
+Pending required CI waits silently before diff collection. It rechecks every
+five minutes through the host wake or queue retry. Optional pending checks
+allow review to start. Live publication gates still run after review.
 Draft / conflict / CI-red: DEFER with `pass=none` (no code was read).
 The draft gate is unchanged. CI that cannot be read (Actions and
 `statusCheckRollup.state` both fail, including HTTP 403) is `unverified`:

@@ -27,11 +27,12 @@ identity evidence. Critic findings keep their source without replacing reviewer
 attribution.
 
 Flags: `--deep` force deep, `--light` force light, `--dry-run` run everything and
-print to chat but post nothing, `--force` review despite non-green CI. `--deep` and
+print to chat but post nothing, `--force` review despite required CI failure,
+`--draft` opt into manual draft inspection. `--deep` and
 `--light` override §2 only; nothing but `--force` relaxes a §3 gate, and it relaxes
 the failure/unknown CI inspection rows alone. A CI read failure
 (`unverified`) is not one of those rows: the review continues and the
-artifact says CI unverified. Draft and conflict never yield. Pending CI permits inspection by
-default, but publication still waits.
+artifact says CI unverified. `--draft` relaxes only draft admission. Conflict
+and verified required pending CI always gate inspection.
 
 Stop if the repo or PR cannot be resolved. Never guess a repo.

@@ -12,7 +12,7 @@ description: >
 Sequential phases per PR. Depth adapts to review history.
 **Multi-PR:** one subagent per PR (see §0).
 **CI fork:** [GRAPH.md](GRAPH.md) · [LOOP.md](LOOP.md). Pending required CI
-allows pinned code review, then waits with retained analysis and does **not** post. Red CI still DEFERS.
+waits before fetching or inspecting the diff. Required CI failure still DEFERS.
 CI that cannot be read is `unverified`: review continues, and the artifact says so. It does not defer on its own. Draft DEFER is unchanged.
 
 ## Invariants — never break

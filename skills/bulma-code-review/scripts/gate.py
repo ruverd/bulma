@@ -400,6 +400,15 @@ def failed_jobs(actions: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def ci(root: Path, head: str, *, preflight: bool = False) -> dict[str, Any]:
+    early_path = root / "pre-review-ci.json"
+    if early_path.exists():
+        early = load(early_path)
+        rollup = early["rollup"]
+        required = required_ci(verified_contexts(rollup, early["snapshot"], head))
+        if required:
+            overall, reasons = required
+            return {"ci_overall": overall, "rollup": rollup.get("state"), "reasons": reasons}
+        raise Missing("invalid or stale pre-review CI evidence")
     rollup = load(root / "rollup.json")
     snapshot = load(root / "snapshot.json") if (root / "snapshot.json").exists() else {}
     contexts = verified_contexts(rollup, snapshot, head)
@@ -453,9 +462,10 @@ def ci(root: Path, head: str, *, preflight: bool = False) -> dict[str, Any]:
         overall = "out_of_scope"
     elif overall == "unknown":
         reasons.append(f"no successful build/test check ran on {head}")
-    if preflight and overall == "failure":
+    if preflight and overall in {"failure", "pending"}:
+        state = "failing" if overall == "failure" else "pending"
         overall = "unverified"
-        reasons.insert(0, "CI not verified (tooling): no verified failing required GitHub check")
+        reasons.insert(0, f"CI not verified (tooling): no verified {state} required GitHub check")
     result = {"ci_overall": overall, "rollup": rollup.get("state"), "reasons": reasons}
     if advisory_passed and overall == "success":
         result["advisory_check"] = advisory
@@ -701,6 +711,7 @@ def main() -> int:
     mode.add_argument("--payload", help="review payload JSON about to be POSTed")
     mode.add_argument("--defer-body", help="Deferred issue-comment body about to be POSTed")
     mode.add_argument("--ci-only", action="store_true", help="print the preflight CI decision as JSON")
+    mode.add_argument("--publication-ci", action="store_true", help="print the publication CI decision as JSON")
     mode.add_argument("--context-only", action="store_true", help="print the preflight review context as JSON")
     parser.add_argument("--me", required=True)
     parser.add_argument("--head", required=True, help="live headRefOid")
@@ -711,9 +722,9 @@ def main() -> int:
     args = parser.parse_args()
     args.me = args.me.lower()
     root = Path(args.dir)
-    if args.ci_only:
+    if args.ci_only or args.publication_ci:
         try:
-            result = ci(root, args.head, preflight=True)
+            result = ci(root, args.head, preflight=args.ci_only)
         except (Missing, KeyError, TypeError, AttributeError) as exc:
             result = {"ci_overall": "unverified", "reasons": [f"gate could not read evidence: {exc}"]}
         print(json.dumps(result))
@@ -745,6 +756,11 @@ def main() -> int:
             reasons.append("payload commit_id is not the live head")
         if not args.defer_body and event not in ("APPROVE", "REQUEST_CHANGES"):
             reasons.append(f"event {event or 'missing'} is not a verdict: APPROVE, REQUEST_CHANGES, or DEFER as an issue comment")
+        snapshot_path = root / "snapshot.json"
+        snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
+        if (event in ("APPROVE", "REQUEST_CHANGES") and snapshot.get("head") == args.head
+                and snapshot.get("draft") is True):
+            reasons.append("draft PR requires a Deferred outcome")
         ledger_path = Path(args.ledger) if args.ledger else root / "bound.json"
         ledger = None
         verified_delta = False
@@ -787,8 +803,6 @@ def main() -> int:
             if mark.get("reason") == "ci_red" and ci(root, args.head, preflight=True)["ci_overall"] != "failure":
                 reasons.append("pre-review ci_red requires a verified failing required GitHub check")
         if review_pass == "deep" or verified_delta:
-            snapshot_path = root / "snapshot.json"
-            snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
             snapshot_risk = snapshot.get("risk") if snapshot.get("head") == args.head else None
             if snapshot_risk and (review_pass == "deep" or snapshot_risk == "high") and mark.get("risk") != snapshot_risk:
                 reasons.append(f"{'deep' if review_pass == 'deep' else 'delta'} review risk does not match the pinned snapshot")

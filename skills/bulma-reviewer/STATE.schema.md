@@ -11,7 +11,7 @@ init | resolving | waiting_ci | reviewing | diagnosing | reporting | done
 
 `worktree_cleanup`: `removed` or a retention reason.
 
-`loop_id` is copied from `.bulma-code-review/STATE.md` (one home).
+`loop_id` and `ci_wait_stage` are copied from `.bulma-code-review/STATE.md` (one home).
 
 `feedback_status`: pending / no_action / recorded.
 `feedback_paths`: assessment or pending paths.
