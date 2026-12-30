@@ -224,7 +224,10 @@ Coverage, critic failure, a moved head and
 uncertainties never DEFER and never post a COMMENT review. The line under the header is a sentence, not a status code.
 For pre-review `ci_red`, state the outcome explicitly, for example
 "Code review was skipped because the required lint check failed." Use
-"was cancelled" when GitHub recorded a cancellation. Never
+"was cancelled" when GitHub recorded a cancellation. For a pre-review
+`draft` deferral, say "Code review was skipped because this pull request
+is a draft." If GitHub reports it ready before publication, return to
+admission on the live head. Never
 write `I did not inspect the diff` for an open change request or a tooling
 error: those DEFERS come after the diff was reviewed. Under `### ❓ Open`, name the reason: failing
 checks with log links (max 8), the draft or conflict, the files you could not

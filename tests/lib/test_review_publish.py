@@ -16,6 +16,11 @@ HEAD = "a" * 40
 COMMENT = pub.Target("acme/widgets", 17, HEAD, "t800", "DEFER")
 REVIEW = pub.Target("acme/widgets", 17, HEAD, "t800", "REQUEST_CHANGES")
 BODY = f"Deferred\n<!-- bulma-review: reason=ci_red sha={HEAD} -->"
+DRAFT_BODY = (
+    f"## ⏸️ Deferred: {COMMENT.repo}#{COMMENT.number}\n\n"
+    "Code review was skipped because this pull request is a draft.\n\n"
+    f"<!-- bulma-review: reason=draft pass=none sha={HEAD} -->"
+)
 PRIMARY = pub.Response(403, {
     "x-ratelimit-resource": "core", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1800000000",
 }, {"message": "API rate limit exceeded for user ID 123."})
@@ -38,12 +43,12 @@ def artifact(target, body=BODY):
     return result
 
 
-def lookup_response(target, *, nodes=None, head=HEAD, remaining="249", cursor=None):
+def lookup_response(target, *, nodes=None, head=HEAD, remaining="249", cursor=None, draft=False):
     name = "reviews" if target.review else "comments"
     return pub.Response(200, {"x-ratelimit-remaining": remaining}, {"data": {
         "viewer": {"login": target.login},
         "repository": {"pullRequest": {
-            "id": "PR_node", "url": target.url, "headRefOid": head, "state": "OPEN",
+            "id": "PR_node", "url": target.url, "headRefOid": head, "state": "OPEN", "isDraft": draft,
             name: {"pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}, "nodes": nodes or []},
         }},
     }})
@@ -67,6 +72,26 @@ class PublicationTests(unittest.TestCase):
         with patch.object(pub, "request", return_value=pub.Response(201, {}, receipt(COMMENT))) as send:
             self.assertEqual(pub.publish(self.db, COMMENT, {"body": BODY}), receipt(COMMENT))
         send.assert_called_once_with("repos/acme/widgets/issues/17/comments", {"body": BODY})
+
+    def test_draft_is_a_terminal_issue_comment_when_still_draft(self):
+        written = receipt(COMMENT, DRAFT_BODY)
+        with patch.object(pub, "request", side_effect=[
+            lookup_response(COMMENT, draft=True), pub.Response(201, {}, written),
+        ]) as send:
+            self.assertEqual(pub.publish(self.db, COMMENT, {"body": DRAFT_BODY}), written)
+        self.assertEqual([call.args[0] for call in send.call_args_list], ["graphql", COMMENT.endpoint])
+
+    def test_draft_ready_transition_prevents_stale_publication(self):
+        for steps in ([lookup_response(COMMENT)], [
+            lookup_response(COMMENT, draft=True), PRIMARY, lookup_response(COMMENT),
+        ]):
+            with self.subTest(requests=len(steps)):
+                with patch.object(pub, "request", side_effect=steps) as send:
+                    with self.assertRaisesRegex(pub.PublicationError, "no longer verified as draft"):
+                        pub.publish(self.db, COMMENT, {"body": DRAFT_BODY})
+                self.assertEqual(send.call_count, len(steps))
+                self.assertNotIn("mutation", send.call_args.args[1]["query"])
+                self.assertEqual(self.db.execute("SELECT count(*) FROM publication").fetchone()[0], 0)
 
     def test_fallback_for_comment_and_review_preserves_inputs(self):
         for target in (COMMENT, REVIEW):
