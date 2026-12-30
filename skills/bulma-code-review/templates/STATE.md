@@ -19,6 +19,8 @@ verdict: ""
 defer_reason: ""
 reviewed_shas: ""
 loop_id: ""
+ci_wait_stage: ""
+allow_draft: false
 risk: ""
 critic: ""
 gate: ""

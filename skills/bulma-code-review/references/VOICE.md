@@ -53,4 +53,4 @@ A pre-diff DEFER (draft, conflict, or CI that failed) is also a sentence:
 change request is not that case. The diff was reviewed. Never write
 `I did not inspect the diff`.
 
-A wait_ci chat line: "Code review is complete on this SHA. Required CI is still pending. Checking again in 5 minutes."
+Keep wait_ci state and pending check names in the private job report until the review resumes.

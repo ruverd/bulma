@@ -39,8 +39,9 @@ the engine's [evidence rules](../bulma-code-review/references/EVIDENCE.md).
 Verdict bodies include `Model` only for known runtime/system reviewer identities.
 Omit unknown or ambiguous attribution and never publish reasoning effort.
 Second review while main is busy → worktree + `general-purpose`
-worker per PR. `--force` if CI red. Pending required CI allows pinned review, then waits with retained analysis
-(no PR comment) via `wait_ci`. CI is collected from GitHub Actions
+worker per PR. Pending required CI waits silently before diff collection via
+`wait_ci`. The engine rechecks the live PR every five minutes and resumes on
+admission. CI is collected from GitHub Actions
 (`gh run list -R <repo> --commit <head>` and `gh run view <id> -R <repo> --json jobs`,
 plus `--log-failed` on a failed run) and cross-checked with
 `statusCheckRollup { state }` on the head commit. Never use `gh pr checks`
@@ -48,7 +49,10 @@ or the check-runs / check-suites REST endpoints. If the Actions list and the
 rollup query both fail, including HTTP 403, continue the review and mark CI
 `unverified`.
 Do not defer solely because CI could not be read. Draft / conflict / CI-red DEFER is
-expected, and the draft gate is unchanged.
+expected. By default the engine defers drafts before inspection. A human can
+invoke `$bulma-reviewer --draft <PR>` to opt into draft inspection. Carry that
+flag through worker dispatch and CI wakes. The engine still runs the regular
+CI and publication gates.
 Cursor and Claude invoke `/bulma-reviewer`. Codex invokes `$bulma-reviewer`.
 Worktree and branch rules: [JOBS.md](../bulma-bus/JOBS.md) §Worktree.
 After posting the verdict, remove this job's clean review-only checkout via

@@ -161,7 +161,7 @@ def matches(target, receipt, body_hash):
     )
 
 
-def lookup(target, body_hash, *, for_write):
+def lookup(target, body_hash, *, for_write, require_draft=False):
     connection = "reviews" if target.review else "comments"
     fields = REVIEW_FIELDS if target.review else FIELDS
     query = f"""
@@ -169,7 +169,7 @@ def lookup(target, body_hash, *, for_write):
       viewer {{ login }}
       repository(owner: $owner, name: $name) {{
         pullRequest(number: $number) {{
-          id url headRefOid state
+          id url headRefOid state isDraft
           {connection}(first: 100, after: $cursor) {{
             pageInfo {{ hasNextPage endCursor }}
             nodes {{ {fields} }}
@@ -196,6 +196,8 @@ def lookup(target, body_hash, *, for_write):
         info = page["pageInfo"]
         if for_write and (pull["headRefOid"] != target.head or pull["state"] != "OPEN"):
             raise PublicationError("PR head or state changed before GraphQL publication")
+        if for_write and require_draft and pull.get("isDraft") is not True:
+            raise PublicationError("PR is no longer verified as draft")
         if not for_write and info["hasNextPage"] is False:
             return None, None
         remaining = response.headers.get("x-ratelimit-remaining", "")
@@ -239,6 +241,25 @@ def release(db, key):
         db.execute("DELETE FROM publication WHERE intent=? AND receipt IS NULL", (key,))
 
 
+def check_draft(target):
+    query = """
+    query($owner: String!, $name: String!, $number: Int!) {
+      viewer { login }
+      repository(owner: $owner, name: $name) {
+        pullRequest(number: $number) { url headRefOid state isDraft }
+      }
+    }
+    """
+    owner, name = target.repo.split("/")
+    data = graph_data(graph(query, owner=owner, name=name, number=target.number))
+    pull = data["repository"]["pullRequest"]
+    if (data["viewer"]["login"].lower() != target.login.lower()
+            or not pull or pull["url"].lower() != target.url.lower()
+            or pull["headRefOid"] != target.head or pull["state"] != "OPEN"
+            or pull.get("isDraft") is not True):
+        raise PublicationError("PR is no longer verified as draft on the pinned head")
+
+
 def publish(db, target, payload):
     body_hash = digest(payload["body"])
     key = target.key(payload["body"])
@@ -259,6 +280,13 @@ def publish(db, target, payload):
             raise PublicationError(f"This publication already has different text: {receipt['html_url']}")
         return receipt
 
+    draft = not target.review and marker(payload["body"]).get("reason") == "draft"
+    if draft:
+        try:
+            check_draft(target)
+        except (PublicationError, KeyError, TypeError, AttributeError):
+            release(db, key)
+            raise
     response = request(target.endpoint, payload)
     if response.status == 201:
         receipt = rest_receipt(response.body)
@@ -266,7 +294,7 @@ def publish(db, target, payload):
         # The REST POST was definitively rejected. Reads here leave no unknown write.
         try:
             inputs = review_input(payload) if target.review else {"body": payload["body"]}
-            existing, node = lookup(target, body_hash, for_write=True)
+            existing, node = lookup(target, body_hash, for_write=True, require_draft=draft)
         except (PublicationError, KeyError, TypeError, AttributeError):
             release(db, key)
             raise

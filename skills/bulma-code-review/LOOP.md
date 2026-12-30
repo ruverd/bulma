@@ -1,16 +1,15 @@
 # wait_ci — pending CI loop
 
-Pending required checks never produce a GitHub artifact. Review code first, then wait.
+Pending required checks wait before diff collection or inspection. Use
 `schedule_wake` ([bulma-host](../bulma-host/SKILL.md)). Do not block the turn
-watching CI. Re-read Actions runs and `statusCheckRollup.state` on the next wake.
+watching CI. Refresh the pinned PR and its per-check requirements on each wake.
 
 ## Required checks
 
-`ci_overall` uses **required** checks only:
-
-- Build, test, lint and typecheck jobs from the repo's CI workflows, including
-  workflows named `Build`, `Playwright` or similar, not just a literal `CI`
-- Plus any check GitHub marks required on the branch
+`gate.py --ci-only` reports a failure only when GitHub marks a failing
+check or commit status required for the PR's target branch at the pinned
+head. It reports pending only for a verified required check or status.
+Workflow and job names identify execution evidence.
 
 An empty branch-protection required-check list does not waive build/tests.
 Inspect workflow branch/path filters and skipped job/step conditions; only
@@ -32,9 +31,9 @@ Path: `$BULMA_ROOT/.bulma-code-review/STATE.md`
 (see [DISK.md](../bulma-bus/DISK.md)). One file per git toplevel.
 
 Copy [templates/STATE.md](templates/STATE.md). Fields that matter here:
-`pr_url`, `repo`, `pr`, `sha`, `loop_id`, `ci`, `caller`.
+`pr_url`, `repo`, `pr`, `sha`, `loop_id`, `ci`, `ci_wait_stage`, `allow_draft`, `caller`.
 
-## Retain analysis before waiting
+## Retain completed analysis if publication must wait
 
 In `review_dir`, keep `AC.md`, `bound.json`, `coverage.json` (per-file checks,
 caller/contract paths and uncovered areas), and `analysis.json` (`pass`, `risk`,
@@ -48,14 +47,16 @@ python3 scripts/snapshot.py seal --dir "$REVIEW_DIR" --context "$REVIEW_DIR/CONT
 
 Cache failure never authorizes publication. Record failure and resume with normal
 review rules. `--dry-run` may retain local analysis, but creates no wake or POST.
-Prefer host completion events with one wake per PR; otherwise use the 5m timer.
+When waiting before review, record `ci_wait_stage=before_review`. Set
+`ci_wait_stage=publication` if a completed pass enters the publication wait.
+Use a five-minute wake. One scheduler or host retry owns the wait for each PR.
 The wake must still verify current HEAD and all gates. No in-session polling.
 
 ## Create (once per PR)
 
 If STATE already has a `loop_id` for this `repo#pr`, do not create a second loop.
 
-`--dry-run`: print WAITING, create nothing.
+`--dry-run`: record the wait in private state only, schedule nothing.
 `--force` permits inspection with red/unknown CI, but does not bypass pending wait.
 
 ```
@@ -66,8 +67,11 @@ schedule_wake
 ```
 
 Store the host's wake id in STATE as `loop_id`. Set `status: waiting_ci`.
-If a prior issue comment on this SHA has `reason=ci_pending`, delete it.
-That comment is the old gate.
+In a queue-owned retry, record the pinned full SHA and pending checks in the
+private worker report. If the host consumes `WAITING_CI`, keep that receipt
+internal. The host retry must requeue after five minutes without notifying
+the requester. Do not create another timer or send a chat, Slack, or GitHub
+message for this wait.
 
 ## Prompt (paste verbatim, fill PR/repo/caller)
 
@@ -80,20 +84,23 @@ Repo: <owner/repo>
 State: $BULMA_ROOT/.bulma-code-review/STATE.md
 Caller: <bulma-code-review | bulma-reviewer>
 
-Refresh the snapshot, context and gates on the live head SHA. If retained
-analysis matches, reuse it and refresh case evidence per preflight. If it
-does not, run the normal deep/light pass and critic, then retain the replacement
-analysis even if CI is pending.
-If CI is still pending, keep the wake and end the turn without posting.
-If green, cancel_wake, then resume verdict and publication with fresh preflight
-and gate.py. If Caller is bulma-reviewer, continue at diagnose → report.
-If required CI failed, cancel_wake and DEFER (reason=ci_red).
-If CI was read and is unknown, cancel_wake and DEFER (reason=ci_unknown).
-If CI could not be read (`ci_overall` unverified), do not DEFER.
-Publish the code verdict with CI `not verified (tooling)` and record the
-error in the private job report.
-If the PR is CLOSED or MERGED, cancel_wake and stop.
-Do not post while pending. Do not merge. Chat: `bulma-memory`. Apply Kevin for human-facing communication.
+Confirm STATE still owns this wake and PR. Resolve live PR metadata and run
+the normal draft, conflict and CI gates. If the PR is CLOSED or MERGED,
+cancel_wake, clear loop_id and stop. Run snapshot.py collect without
+--publication so it checks required CI before it fetches any diff.
+Apply --draft only if allow_draft records the original manual opt-in.
+If required CI is still pending, keep the wake and stop before inspecting code.
+If required CI failed, cancel_wake, clear loop_id and run the ci_red deferral gate.
+If inspection is admitted, revalidate any retained analysis with the refreshed
+snapshot and context. Without valid retained analysis, cancel_wake, clear
+loop_id and start the normal pinned review and critic. This applies to green,
+optional pending, unknown and unverified CI.
+With valid retained analysis, refresh case evidence and publication gates.
+If publication CI is still pending, keep the wake and stop. Otherwise cancel_wake,
+clear loop_id and resume verdict and publication. For bulma-reviewer continue
+through diagnose and report after the engine completes.
+Keep pending receipts private. Do not send a chat, Slack, or GitHub message
+while waiting. Do not merge. Apply Kevin to any eventual verdict.
 ```
 
 Interval **5m**. Min 60s.
@@ -105,11 +112,11 @@ is a new SHA; wait or review that SHA, never the stale one).
 
 | World | Next |
 |---|---|
-| pending, analysis valid | stop (keep the loop) |
-| pending, analysis invalid | review current inputs, retain analysis, keep loop |
-| success | delete loop, reuse valid analysis or **review**, then publish gates |
-| failure, or unknown after a successful CI read | delete loop, **defer** |
-| unverified (Actions and rollup unreadable) | delete loop, publish the code verdict, no Deferred comment |
+| required CI pending | stop before inspecting code (keep the loop) |
+| required CI failure | delete loop, **defer** via the gate |
+| review admitted, no valid analysis | delete loop, **review** current inputs |
+| review admitted, retained analysis valid and publication CI pending | stop (keep the loop) |
+| review admitted, retained analysis valid and publication can proceed | delete loop, resume verdict and publication gates |
 | CLOSED / MERGED | delete loop, stop |
 
 ## Delete
@@ -122,17 +129,7 @@ is a new SHA; wait or review that SHA, never the stale one).
 
 If delete fails, report the id; do not leave a silent loop.
 
-## Chat (no GitHub body)
+## Private wait receipt
 
-```
-# Review: <repo>#<pr>, wait_ci
-
-| | |
-|---|---|
-| Head | <sha7> |
-| Prior | none \| ... |
-| CI | pending |
-| Axes | skipped — wait_ci |
-| Read | 0 files |
-| Posted | WAITING — loop <id> every 5m |
-```
+Record the full pinned head, the pending required checks and `ci_wait_stage` in
+STATE or the private worker report. Count zero files read for a pre-review wait.

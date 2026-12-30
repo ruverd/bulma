@@ -1,9 +1,10 @@
 # Node: wait_ci
 
 **Verb:** wait
-**Capability:** scheduler, chat. No GitHub artifact.
+**Capability:** scheduler and private state.
 
-After reviewing the pinned diff and completing critic, retain analysis using
-[LOOP.md](../LOOP.md). Repeated wakes do not repeat code review when its cache
-still matches current inputs. No review or issue comment while CI is pending.
-Prefer a host CI-completion wake; use the 5m fallback when unavailable.
+Before review, wait with the pinned PR identity and required check evidence.
+If publication encounters pending CI after analysis, retain completed work
+using [LOOP.md](../LOOP.md). Reuse it after the wake if its cache still matches
+current inputs. Wait silently and recheck every five minutes using the
+existing host wake or private queue retry. Send no waiting message.

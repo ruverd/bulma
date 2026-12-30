@@ -27,9 +27,9 @@ ROLLUP = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:String
  totalCount pageInfo { hasNextPage endCursor }
  nodes {
    __typename
-   ... on StatusContext { id context state isRequired(pullRequestNumber:$number) }
-   ... on CheckRun { id name status conclusion isRequired(pullRequestNumber:$number)
-     checkSuite { workflowRun { databaseId event workflow { name } } }
+   ... on StatusContext { id context state targetUrl isRequired(pullRequestNumber:$number) }
+   ... on CheckRun { id name status conclusion detailsUrl isRequired(pullRequestNumber:$number)
+     checkSuite { app { slug } workflowRun { databaseId event workflow { name } } }
    }
  }
  } } } } }
@@ -170,15 +170,38 @@ def pr(repo, number):
 
 def revision(data):
     return {'head': data['head']['sha'], 'base': data['base']['sha'],
-            'base_ref': data['base']['ref'], 'title': data['title'], 'body': data.get('body')}
+            'base_ref': data['base']['ref'], 'title': data['title'], 'body': data.get('body'),
+            'draft': data.get('draft') is True}
 
 
-def collect(repo, number, directory, checkout=None):
+def collect(repo, number, directory, checkout=None, *, publication=False, admission_only=False,
+            force=False, draft=False):
     directory.mkdir(parents=True, exist_ok=True)
     marker = directory / 'snapshot.json'
+    ci_marker = directory / 'pre-review-ci.json'
     marker.unlink(missing_ok=True)
+    ci_marker.unlink(missing_ok=True)
     before = pr(repo, number)
     head = before['head']['sha']
+    snapshot = {'repo': repo, 'pr': number, **revision(before)}
+    if not publication:
+        if snapshot['draft'] and not draft:
+            return {**snapshot, 'defer_reason': 'draft'}
+        if before.get('mergeable_state') in ('dirty', 'conflicting'):
+            return {**snapshot, 'defer_reason': 'conflict'}
+        rollup = collect_rollup(repo, number, head)
+        gate = runpy.run_path(str(Path(__file__).with_name('gate.py')))
+        required = gate['required_ci'](gate['verified_contexts'](rollup, snapshot, head))
+        if required and (required[0] == 'pending' or not force):
+            if revision(pr(repo, number)) != revision(before):
+                raise ValueError('PR changed during CI preflight; retry collection')
+            ci_marker.write_text(json.dumps({'snapshot': snapshot, 'rollup': rollup}))
+            overall, reasons = required
+            return {**snapshot, 'ci_overall': overall, 'reasons': reasons}
+        if admission_only:
+            if revision(pr(repo, number)) != revision(before):
+                raise ValueError('PR changed during CI preflight; retry collection')
+            return {**snapshot, 'admitted': True}
     prefix = f'repos/{repo}'
     routes = {
         'reviews.json': f'{prefix}/pulls/{number}/reviews?per_page=100',
@@ -198,7 +221,8 @@ def collect(repo, number, directory, checkout=None):
     # A token without commit-status read must not abort the snapshot; Actions and rollup carry CI.
     values['statuses.json'] = json.dumps(statuses if isinstance(statuses, list) and statuses else [[]]).encode()
     actions = collect_actions(repo, head)
-    rollup = collect_rollup(repo, number, head)
+    if publication:
+        rollup = collect_rollup(repo, number, head)
     for name, content in values.items():
         if name.endswith('.json'):
             value = json.loads(content)
@@ -231,7 +255,7 @@ def collect(repo, number, directory, checkout=None):
     (directory / 'rollup.json').write_text(json.dumps(rollup))
     (directory / 'PR_FILES.txt').write_text('\n'.join(sorted(paths)) + '\n')
     (directory / 'pr.json').write_text(json.dumps(after))
-    snapshot = {'repo': repo, 'pr': number, **revision(after), 'diff_source': diff_source, 'risk': risk}
+    snapshot.update(diff_source=diff_source, risk=risk)
     marker.write_text(json.dumps(snapshot))
     return snapshot
 
@@ -281,12 +305,19 @@ def main():
     parser.add_argument('--context', type=Path)
     parser.add_argument('--checkout', type=Path,
                         help='local clone used for the full diff when the API refuses it (HTTP 406)')
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument('--publication', action='store_true', help='refresh a completed review before publication')
+    phase.add_argument('--admission-only', action='store_true', help='decide review intake without collecting the patch')
+    parser.add_argument('--force', action='store_true', help='collect the diff despite a required CI failure')
+    parser.add_argument('--draft', action='store_true', help='admit draft diff inspection subject to normal CI gates')
     args = parser.parse_args()
     try:
         if args.action == 'collect':
             if not args.repo or not args.pr:
                 raise ValueError('collect requires --repo and --pr')
-            result = collect(args.repo, args.pr, args.dir, args.checkout)
+            result = collect(args.repo, args.pr, args.dir, args.checkout,
+                             publication=args.publication, admission_only=args.admission_only,
+                             force=args.force, draft=args.draft)
         elif args.context is None:
             raise ValueError('seal/check requires freshly built --context')
         elif args.action == 'seal':
@@ -296,7 +327,9 @@ def main():
             print(json.dumps({'reusable_analysis': ok, 'approval_authorized': False}))
             return 0 if ok else 1
         if args.action == 'collect':
-            result = {name: result[name] for name in ('repo', 'pr', 'head', 'base', 'diff_source')}
+            result = {name: result[name] for name in
+                      ('repo', 'pr', 'head', 'base', 'base_ref', 'draft', 'diff_source',
+                       'admitted', 'defer_reason', 'ci_overall', 'reasons') if name in result}
         print(json.dumps(result))
         return 0
     except subprocess.CalledProcessError as exc:

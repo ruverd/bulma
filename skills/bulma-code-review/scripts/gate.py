@@ -226,8 +226,10 @@ def workflow_run(node: dict[str, Any]) -> dict[str, Any]:
     return suite.get("workflowRun") or {}
 
 
-def sole_advisory(rollup: dict[str, Any], snapshot: dict[str, Any] | None) -> str | None:
-    """Identify a known advisory check from complete, PR-bound GitHub metadata."""
+def verified_contexts(rollup: dict[str, Any], snapshot: dict[str, Any], head: str) -> list | None:
+    """Use GitHub's per-context requirement for this PR, base and head."""
+    if rollup.get("error") or rollup.get("head") != head:
+        return None
     if not snapshot or any(not snapshot.get(k) or snapshot[k] != rollup.get(k)
                            for k in ("repo", "pr", "head", "base_ref")):
         return None
@@ -236,9 +238,6 @@ def sole_advisory(rollup: dict[str, Any], snapshot: dict[str, Any] | None) -> st
             or len(nodes) != rollup["totalCount"]):
         return None
     seen = set()
-    advisory = None
-    state = rollup_state(rollup)
-    pending_names = {"AI QA", f"AI QA readiness (#{snapshot['pr']})"}
     for node in nodes:
         if not isinstance(node, dict) or type(node.get("isRequired")) is not bool:
             return None
@@ -246,6 +245,49 @@ def sole_advisory(rollup: dict[str, Any], snapshot: dict[str, Any] | None) -> st
         if not isinstance(key, str) or not key or key in seen:
             return None
         seen.add(key)
+    return nodes
+
+
+def required_ci(contexts: list | None) -> tuple[str, list[str]] | None:
+    """Read required outcomes from GitHub records without joining by name."""
+    failed, pending = [], []
+    for node in contexts or []:
+        if not node["isRequired"]:
+            continue
+        kind = node.get("__typename")
+        if kind == "CheckRun" and node.get("name"):
+            name, outcome, url = node["name"], node.get("conclusion"), node.get("detailsUrl")
+            workflow = (workflow_run(node).get("workflow") or {}).get("name")
+            app = ((node.get("checkSuite") or {}).get("app") or {}).get("slug")
+            name = " / ".join(part for part in (workflow, name) if part)
+            if app:
+                name = f"{name} ({app})"
+            running = node.get("status") in {"QUEUED", "IN_PROGRESS", "PENDING", "REQUESTED", "WAITING"}
+            red = node.get("status") == "COMPLETED" and str(outcome).lower() in (FAILED - {"stale"})
+        elif kind == "StatusContext" and node.get("context"):
+            name, outcome, url = node["context"], node.get("state"), node.get("targetUrl")
+            running = outcome in {"PENDING", "EXPECTED"}
+            red = outcome in {"FAILURE", "ERROR"}
+        else:
+            continue
+        if red:
+            check = f"[{name}]({url})" if url else name
+            failed.append(f"required check {outcome.lower()}: {check}")
+        elif running:
+            pending.append(f"required check pending: {name}")
+    if failed:
+        return "failure", failed[:8]
+    if pending:
+        return "pending", pending[:8]
+    return None
+
+
+def sole_advisory(rollup: dict[str, Any], contexts: list | None) -> str | None:
+    """Identify a known advisory check from complete, PR-bound GitHub metadata."""
+    advisory = None
+    state = rollup_state(rollup)
+    pending_names = {"AI QA", f"AI QA readiness (#{rollup.get('pr')})"}
+    for node in contexts or []:
         kind = node.get("__typename")
         if kind == "CheckRun" and node.get("name") and node.get("status") == "COMPLETED":
             outcome = node.get("conclusion")
@@ -357,11 +399,25 @@ def failed_jobs(actions: dict[str, Any]) -> list[tuple[str, str]]:
     return found
 
 
-def ci(root: Path, head: str) -> dict[str, Any]:
-    actions = load(root / "actions.json")
-    statuses = flat(load(root / "statuses.json"))
+def ci(root: Path, head: str, *, preflight: bool = False) -> dict[str, Any]:
+    early_path = root / "pre-review-ci.json"
+    if early_path.exists():
+        early = load(early_path)
+        rollup = early["rollup"]
+        required = required_ci(verified_contexts(rollup, early["snapshot"], head))
+        if required:
+            overall, reasons = required
+            return {"ci_overall": overall, "rollup": rollup.get("state"), "reasons": reasons}
+        raise Missing("invalid or stale pre-review CI evidence")
     rollup = load(root / "rollup.json")
     snapshot = load(root / "snapshot.json") if (root / "snapshot.json").exists() else {}
+    contexts = verified_contexts(rollup, snapshot, head)
+    required = required_ci(contexts)
+    if required:
+        overall, reasons = required
+        return {"ci_overall": overall, "rollup": rollup.get("state"), "reasons": reasons}
+    actions = load(root / "actions.json")
+    statuses = flat(load(root / "statuses.json"))
     scope = load(root / "ci-scope.json") if (root / "ci-scope.json").exists() else {}
     reasons, status_green, status_block = [], False, False
     if actions.get("head") and actions.get("head") != head:
@@ -370,7 +426,7 @@ def ci(root: Path, head: str) -> dict[str, Any]:
     if rollup.get("head") and rollup.get("head") != head and not rollup.get("error"):
         reasons.append(f"status check rollup is not for {head}")
         rollup = {**rollup, "error": "head mismatch"}
-    advisory = sole_advisory(rollup, snapshot) if rollup_state(rollup) in ("PENDING", "FAILURE") else None
+    advisory = sole_advisory(rollup, contexts) if rollup_state(rollup) in ("PENDING", "FAILURE") else None
     overall = classify_ci(actions, rollup, advisory)
     advisory_passed = advisory and overall == "success"
     for context, status in latest_by(statuses, "context", "created_at").items():
@@ -406,6 +462,10 @@ def ci(root: Path, head: str) -> dict[str, Any]:
         overall = "out_of_scope"
     elif overall == "unknown":
         reasons.append(f"no successful build/test check ran on {head}")
+    if preflight and overall in {"failure", "pending"}:
+        state = "failing" if overall == "failure" else "pending"
+        overall = "unverified"
+        reasons.insert(0, f"CI not verified (tooling): no verified {state} required GitHub check")
     result = {"ci_overall": overall, "rollup": rollup.get("state"), "reasons": reasons}
     if advisory_passed and overall == "success":
         result["advisory_check"] = advisory
@@ -651,6 +711,7 @@ def main() -> int:
     mode.add_argument("--payload", help="review payload JSON about to be POSTed")
     mode.add_argument("--defer-body", help="Deferred issue-comment body about to be POSTed")
     mode.add_argument("--ci-only", action="store_true", help="print the preflight CI decision as JSON")
+    mode.add_argument("--publication-ci", action="store_true", help="print the publication CI decision as JSON")
     mode.add_argument("--context-only", action="store_true", help="print the preflight review context as JSON")
     parser.add_argument("--me", required=True)
     parser.add_argument("--head", required=True, help="live headRefOid")
@@ -661,9 +722,9 @@ def main() -> int:
     args = parser.parse_args()
     args.me = args.me.lower()
     root = Path(args.dir)
-    if args.ci_only:
+    if args.ci_only or args.publication_ci:
         try:
-            result = ci(root, args.head)
+            result = ci(root, args.head, preflight=args.ci_only)
         except (Missing, KeyError, TypeError, AttributeError) as exc:
             result = {"ci_overall": "unverified", "reasons": [f"gate could not read evidence: {exc}"]}
         print(json.dumps(result))
@@ -695,6 +756,11 @@ def main() -> int:
             reasons.append("payload commit_id is not the live head")
         if not args.defer_body and event not in ("APPROVE", "REQUEST_CHANGES"):
             reasons.append(f"event {event or 'missing'} is not a verdict: APPROVE, REQUEST_CHANGES, or DEFER as an issue comment")
+        snapshot_path = root / "snapshot.json"
+        snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
+        if (event in ("APPROVE", "REQUEST_CHANGES") and snapshot.get("head") == args.head
+                and snapshot.get("draft") is True):
+            reasons.append("draft PR requires a Deferred outcome")
         ledger_path = Path(args.ledger) if args.ledger else root / "bound.json"
         ledger = None
         verified_delta = False
@@ -731,9 +797,12 @@ def main() -> int:
             reasons.append("acceptance_pending is not a DEFER reason; report missing evidence in merge guidance")
         if args.defer_body and mark.get("reason") == "review_pending" and review_pass not in CODE_PASSES:
             reasons.append("review_pending requires a completed code review")
+        if args.defer_body and review_pass not in CODE_PASSES:
+            if mark.get("reason") == "ci_unknown":
+                reasons.append("ci_unknown requires a completed code review")
+            if mark.get("reason") == "ci_red" and ci(root, args.head, preflight=True)["ci_overall"] != "failure":
+                reasons.append("pre-review ci_red requires a verified failing required GitHub check")
         if review_pass == "deep" or verified_delta:
-            snapshot_path = root / "snapshot.json"
-            snapshot = load(snapshot_path) if snapshot_path.is_file() else {}
             snapshot_risk = snapshot.get("risk") if snapshot.get("head") == args.head else None
             if snapshot_risk and (review_pass == "deep" or snapshot_risk == "high") and mark.get("risk") != snapshot_risk:
                 reasons.append(f"{'deep' if review_pass == 'deep' else 'delta'} review risk does not match the pinned snapshot")
