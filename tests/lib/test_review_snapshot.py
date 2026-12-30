@@ -148,6 +148,12 @@ class SnapshotTest(unittest.TestCase):
 
             required['state'] = 'SUCCESS'
             github.reset_mock()
+            intake_only = m.collect('o/r', 1, self.root, admission_only=True)
+            self.assertTrue(intake_only['admitted'])
+            self.assertNotIn('diff_source', intake_only)
+            self.assertFalse((self.root / 'snapshot.json').exists())
+            self.assertEqual(github.call_count, 1)
+            github.reset_mock()
             resumed = m.collect('o/r', 1, self.root)
             self.assertEqual(resumed['diff_source'], 'api')
             self.assertTrue((self.root / 'snapshot.json').exists())

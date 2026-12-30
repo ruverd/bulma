@@ -28,6 +28,12 @@ fetched. The collector writes `pre-review-ci.json` for the gate to recheck.
 Continue to pass selection only when collection returns `diff_source`.
 Pass `--force` to the collector only when the review was explicitly forced.
 
+Hosts can run `collect --admission-only` before any code indexing or other diff
+work. `admitted: true` permits that work after verifying the returned repo,
+PR and head. The command returns the same pending and deferral results as
+normal collection. The review engine still runs full preflight on the live PR
+before reviewing.
+
 `--checkout` names a local clone of the repo. The collector uses it only when
 GitHub refuses the full diff (HTTP 406, over 20,000 lines or 300 files): it
 fetches the exact head and base and writes `git diff base...head` to
