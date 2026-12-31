@@ -99,6 +99,7 @@ language: pt-BR
 ## Preferences
 - short durable notes
 - verification_recipe: docs/verification.md
+- qa_provider[owner/repo]: external
 
 ## Product
 reviewers: alice, bob
@@ -117,6 +118,13 @@ reviewers: alice, bob
 `language:` is `en` or `pt-BR` (or another BCP-47 tag). Reviewers are
 forge logins, comma-separated, never invented. `## Product` is the
 **confirmed** reviewer list. How it gets filled: PRODUCT.md §6.
+
+QA ownership uses `## Preferences`. Project memory may contain
+`- qa_provider: bulma|external`. Home memory may contain an exact repo mapping:
+`- qa_provider[owner/repo]: bulma|external`. Repo ids are case-insensitive;
+project value wins; missing value defaults to `bulma`. `external` disables
+Bulma QA for that repo, including worktrees, while leaving QA to another
+system. See PRODUCT.md §5.
 
 `second_opinion:` under `## Preferences` turns on a second critic on another
 model for elevated-risk plans: `codex`, `gemini`, or `claude`. Leave it out
@@ -163,7 +171,8 @@ coverage](references/TESTER_CHECKS.md) configured in this file.
 | Args | Write |
 |---|---|
 | empty | Print both files. Ask the first `## Open` item if any |
-| `--project` / clearly this-repo (reviewers, assignee, repo notes, gotchas, checks) | project file |
+| `--project` / clearly this-repo (reviewers, assignee, repo notes, gotchas, checks, `qa_provider`) | project file |
+| exact `qa_provider[owner/repo]` mapping | home file |
 | else | home file |
 
 Parse the note. Language / idioma / PT-BR / Portuguese → home
