@@ -1,10 +1,18 @@
 # Node: admit
 
 **Verb:** gate  
-**Capability:** read/write JOBS queue only
+**Capability:** read memory; read/write JOBS queue only after provider gate
 
-Follow `../../bulma-bus/JOBS.md` “Enqueue or start QA”.
 Load `bulma-memory` (read both files). Chat follows that skill.
+
+0. Resolve exact `owner/repo` from the PR, then resolve `qa_provider` via
+   `../../bulma-feature-delivery/PRODUCT.md` §5. If `external`, report that
+   external QA owns this repo and **stop before** initializing JOBS, writing
+   QA STATE, claiming/enqueuing the slot, planning, or executing. Missing or
+   invalid values default to `bulma`.
+
+For `qa_provider=bulma`, follow `../../bulma-bus/JOBS.md` “Enqueue or start
+QA”:
 
 1. Init `.bulma-bus/JOBS.md` if missing.
 2. `job_id` = envelope `job_id` or `qa-pr-<n>`.

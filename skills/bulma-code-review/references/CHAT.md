@@ -1,6 +1,6 @@
 # 10. Chat summary
 
-Lead with two to four sentences in English. Unslop. Say the
+Lead with two to four sentences in English. Kevin. Say the
 verdict and the one thing that drove it. Then the table. Do not paste the
 GitHub body into chat.
 
@@ -9,6 +9,8 @@ GitHub body into chat.
 
 | | |
 |---|---|
+| Model | <reviewer_model> |
+| Reasoning effort | <reviewer_effort> |
 | Head | <sha7> |
 | Prior | none | deep@<sha7> APPROVED | ... |
 | CI | success \| failure \| pending \| unknown |
@@ -16,7 +18,7 @@ GitHub body into chat.
 | Risk | high or low |
 | Critic | skip (low risk), ran, or failed |
 | Gate | pass, blocked — reasons, or bot_quorum |
-| Read | 12 files, 5 codegraph queries |
+| Read | 12 files, 5 code-context queries |
 | Findings | N blockers · N majors · N nits · N dropped by self-verify · N dropped by bind |
 | Carried | N re-verified — N still reproduce, N resolved |
 | Coverage | 12/12 |

@@ -16,7 +16,7 @@ Do not copy harness APIs into GRAPH.md.
 
 In this repo, skills live under `skills/<name>/`.
 After install they are siblings (`bulma-qa` next to `bulma-bus`
-and `unslop`).
+and `kevin`).
 Resolve a skill **by name** via the host skill loader, or by the
 relative path in git. Never hardcode `~/.agents/skills`, `~/.grok`,
 `~/.claude`, or `~/.codex`.
@@ -28,7 +28,7 @@ relative path in git. Never hardcode `~/.agents/skills`, `~/.grok`,
 | `load_skill name` | Inject that skill's SKILL.md (and GRAPH.md if present) into **this** thread | Read the flattened sibling, or `skills/<name>/SKILL.md` in git |
 | `load_graph name` | Same as `load_skill bulma-<name>`. Main thread only | Same |
 | `spawn_worker` | One child session, **general-purpose**. Not a graph name | Tell the user the worker prompt; or run the node inline if isolation is impossible |
-| `worktree` | Isolated checkout of the same branch | `git worktree add` (JOBS.md) |
+| `worktree` | Isolated checkout of the same branch | Orca when available; otherwise `git worktree add` under the memory-resolved worktree root ([JOBS.md](../bulma-bus/JOBS.md#worktree)) |
 | `schedule_wake` | Resume this graph later without blocking the turn | Ask the user to re-run the slash command when CI moves; do not `gh pr checks --watch` |
 | `cancel_wake` | Drop that scheduled resume | No-op if none exists |
 | `session_model` | Whatever the current session already uses | Do not pin `grok-*` / `sonnet` / `opus` in graph files; `/bulma` worker tiers map in user config (§Worker tier) |
@@ -43,8 +43,10 @@ in config, a requested worker tier, or a parent's model. If only a family or
 alias is exposed, keep that value without adding a version. If no identity is
 exposed, return `unknown`. This lookup does not select or change a model.
 
-Each review worker resolves its own identity. A critic's model does not replace
-the model of the worker responsible for the verdict.
+Each review worker resolves its own model and actual reasoning effort from runtime metadata or explicit system settings; unavailable fields are `unknown`.
+Never infer effort from requested tiers, config defaults or parent settings. A critic's pair does not replace the verdict reviewer's pair.
+
+PR descriptions follow [PR run attribution](PR_ATTRIBUTION.md).
 
 ## spawn_worker
 
@@ -60,7 +62,7 @@ Pass, and nothing else:
 The child loads the node and any skill **that node names**.
 
 Do not pass GRAPH.md, the parent skill tree, the parent MCP/tool
-catalog, `how` / `why`, or the session history. Isolation is a short
+catalog, `how`, or the session history. Isolation is a short
 prompt, not a copy of this thread.
 
 Prefer host isolation `worktree` when the spawn API has it. Then do
@@ -72,6 +74,14 @@ Prefer host isolation `worktree` when the spawn API has it. Then do
 | Claude Code | `Agent` / `Task` with `general-purpose` (or the fd agent name for implement/test/review) |
 | Codex | child agent spawn; isolation if the CLI exposes a worktree |
 | Cursor | `Task` general-purpose |
+
+## Worktree
+
+Prefer host isolation, then Orca, then the [Git fallback](../bulma-bus/JOBS.md#worktree).
+Resolve its root through [bulma-memory](../bulma-memory/SKILL.md#worktree-location), default `$BULMA_HOME/workspaces`.
+For Orca, read `orca skills get orca-cli` using the session's selected executable; check `orca status --json` and confirm flags and target repo in that guide.
+Keep host-created paths and returned ids. Do not launch an agent just to create a checkout.
+Check whether failed creation left a checkout before retrying. Raw Git does not register with Orca.
 
 ### Worker tier
 
@@ -98,7 +108,7 @@ general-purpose and paste the node file into the prompt.
 
 ## schedule_wake
 
-Used by `bulma-goal` and `bulma-code-review` wait_ci. Interval 5m.
+Used by `bulma-goal`, `bulma-code-review` wait_ci and `bulma-lstm` ci_watch. Interval 5m.
 One wake per PR. Store the host's id in STATE as `loop_id`.
 
 | Host | Call |
@@ -123,13 +133,12 @@ every row degrades to the fallback rather than blocking.
 | `tracker_fetch_issue` | Linear: `mcp__linear-server__get_issue` | The PR body and title alone. Never invent AC |
 | `tracker_save_issue` | Linear: `mcp__linear-server__save_issue` | `gh issue create` / `glab issue create` ([BLOCKERS.md](../bulma-feature-delivery/BLOCKERS.md)) |
 | `tracker_save_comment` | Linear: `mcp__linear-server__save_comment` | Comment on the PR instead |
-| `code_graph_explore` | `mcp__codegraph__codegraph_explore` or TokenSave `tokensave_context` (search the tool list) | `Grep` the symbol name, same result cap |
+| `code_context` | Trail Code adapter first; CodeGraph / TokenSave next (see Code context below) | Targeted symbol search and source reads, same result cap |
 
-When the git toplevel has `.codegraph/` or `.tokensave/`, this
-capability is **required** for discovery. Query the graph before a
-Grep/Read loop. Do not spawn an extra explorer worker. Grep/Read of
-whole files is the fallback when the index is missing or the query
-misses.
+Graphs request `code_context` without choosing a provider. The host resolves
+it using the order below. `code_graph_explore` remains a compatibility alias
+for the same capability. Query an available map before a Grep/Read loop.
+Do not spawn an extra explorer worker.
 
 Tools may be **deferred**: absent from the initial function list until a tool
 search selects them. Try the search before concluding a capability is missing.
@@ -175,25 +184,44 @@ plus the **current repo** (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING`)
 plus `bulma-memory` (confirmed reviewers, chat language).
 Do not bake a company's GitHub handles or repo names into a graph node.
 
-## Trail Code context
+## Code context
 
 Trail Code (`@trailhq/trail-code`, formerly graft) provides code maps and team
 memory. It is distinct from the log-capture tool also named Trail. Never infer
 capabilities from the binary name. Use the CLI's help or exposed MCP schema.
 
-When `.codegraph/` exists, CodeGraph remains the first discovery source. Otherwise,
-when `graft/` or `.trail/cache/` exists, query Trail Code before a grep/read loop:
+Resolve `code_context` for the current worktree in this order, unless explicit
+user or repository instructions require another provider:
+
+1. **Trail Code** when `graft/` or `.trail/cache/` exists and its map is fresh.
+2. **CodeGraph** when `.codegraph/` exists. Discover
+   `mcp__codegraph__codegraph_explore`; use `codegraph explore` if MCP is
+   unavailable.
+3. **TokenSave** `tokensave_context` when `.tokensave/` exists.
+4. **Targeted source reads** when maps are absent, unavailable, stale, or miss
+   the relevant symbols.
+
+Stop when the query returns enough relevant source and relationships. Do not
+query every provider for the same evidence. A missing caller or relationship
+is a query miss, not proof that no dependency exists; try the next eligible
+provider or inspect the source. Keep the node's query and result caps across
+all providers.
+
+Query Trail through the bundled adapter, resolving the script relative to this
+installed skill directory:
 
 ```bash
 python3 scripts/code-context.py --repo "$WORKTREE" --query "<symbols or question>" --limit 6
 ```
 
 The adapter checks freshness and returns inline source with locations. Missing,
-stale or unsupported maps return `status=fallback` and exit 3; use targeted source
-reads instead. Do not initialize a map automatically. Refresh an existing map
-only when authorized, with `trail build --no-gitignore --no-ignore "$WORKTREE"`.
+stale or unsupported maps return `status=fallback` and exit 3; continue with
+the next eligible provider above. Do not initialize a map automatically.
+Refresh an existing map only when authorized, with
+`trail build --no-gitignore --no-ignore "$WORKTREE"`.
 Do not run paid/deep build, `--name` analysis, team-memory writes or upgrades as
-part of ordinary discovery. Worktree maps must describe that worktree's revision.
+part of ordinary discovery. Every provider must use the current worktree and
+revision; never substitute a main-clone map for a task worktree.
 
 For impact analysis on a fresh map, `trail blast --base "$BASE" --format json
 --no-refresh "$WORKTREE"` supplies dependent symbols. It supports the bundled

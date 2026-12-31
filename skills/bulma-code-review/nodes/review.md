@@ -23,6 +23,10 @@ Do not Read product files in this phase.
   matches `FILES.txt` or the patch. They are domain facts (units, ids,
   provider quirks) that the code alone does not show. Treat each as a lead:
   a finding still needs the trigger in this diff, never the note alone.
+- Verified prevention: matching project memory `## Prevention` entries for
+  `review`, per [FEEDBACK.md](../../bulma-bus/FEEDBACK.md). Map each to an
+  applicable check and record evidence or why it does not apply. A lesson is
+  a lead; findings still require the trigger in the current diff.
 - PR title and body: stated intent and acceptance criteria.
 - Tracker ticket: extract `[A-Z][A-Z0-9]+-\d+` from `headRefName` or title. If
   found, one `tracker_fetch_issue` call
@@ -101,13 +105,12 @@ error in an untouched importer: record it at the file where it surfaces
 causes it. Check CI test output for failures outside `FILES.txt` too.
 
 ```
-code_graph_explore  →  "<ChangedSymbol> <OtherSymbol> callers"
+code_context  →  "<ChangedSymbol> <OtherSymbol> callers"
 ```
 
-`code_graph_explore` is an Optional MCP capability
-([bulma-host](../../bulma-host/SKILL.md)). Absent → use the host Trail Code adapter when a fresh map exists; otherwise
-`Grep` the symbol name,
-same cap. Then check (`axis: correctness`):
+Request `code_context` through [bulma-host](../../bulma-host/SKILL.md),
+which owns provider selection and source-read fallback. Keep the same cap
+across providers. Then check (`axis: correctness`):
 
 - signature, prop, return-shape or enum change that its callers do not handle
 - a public export that callers outside the diff still use, with no migration

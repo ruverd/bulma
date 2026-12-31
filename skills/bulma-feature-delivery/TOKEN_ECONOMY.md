@@ -11,7 +11,7 @@ for the end (CI green / handoff).
 | STATE + files under `.bulma-feature-delivery/` as memory | Re-pasting the whole tracker-context into every subagent |
 | Whitelist per node (this ticket + refs) | "Read the whole monorepo" |
 | Paths + 20–40 line excerpts | Dumping whole files into the prompt |
-| Fresh subagent **with a minimal prompt** ([bulma-host](../bulma-host/SKILL.md) `spawn_worker`) | GRAPH.md, `why`, parent MCP/tool catalog, session history |
+| Fresh subagent **with a minimal prompt** ([bulma-host](../bulma-host/SKILL.md) `spawn_worker`) | GRAPH.md, parent MCP/tool catalog, session history |
 | 1 parallel tool call when independent | Re-read loops on the same file |
 | User chat: short English (status + next step) | Narrating every tool call |
 | Incremental commits | Loading a 50-file diff into the orchestrator |
@@ -24,7 +24,11 @@ for the end (CI green / handoff).
 
 ### triage / grill / spec
 - Read the **summary** of tracker-context (AC bullets), not the raw 10k tokens again if it is already on disk.
-- Grill is the expensive model. Spec/tickets are synthesis, not a second interview.
+- Discovery reuses available context and loads helpers only for named gaps.
+  Interview skills are optional. Spec/tickets synthesize one executable contract
+  in compact mode, not another design pass.
+- Keep consequential rationale once in STATE. Do not maintain a duplicate TSV
+  unless requested. Questions follow DECISION_POLICY, not a fixed interview tree.
 - Coder prompt = this ticket + decisions + whitelist. Not the grill transcript.
 - `plan_critic` is a table. Spawn only when `risk=elevated`. Skip on debug_fix, light_change, and `risk=low`.
 
@@ -42,9 +46,9 @@ Do NOT read all of SPEC/TICKETS if the ticket text is already in the prompt
 
 - Reviewer: path to `git diff` + files_touched + done criteria. Not the diff inline.
 - One ticket per subagent. Do not "resume" with a monster transcript.
-- Do not load `how` / `why` in the coder ([PSTACK.md](PSTACK.md)).
-- Discovery: host `code_graph_explore` when `.codegraph/` or `.tokensave/` exists.
-  Otherwise use the host Trail Code adapter when an existing fresh map is available.
+- Do not load `how` in the coder ([PSTACK.md](PSTACK.md)).
+- Discovery: request host `code_context` for symbols, callers and dependencies.
+  [bulma-host](../bulma-host/SKILL.md) owns provider selection and fallbacks.
   No extra explorer worker.
 
 ### quality / CI
@@ -59,7 +63,7 @@ Do NOT read all of SPEC/TICKETS if the ticket text is already in the prompt
 
 ## User-facing compression
 
-Unslop. [VOICE.md](VOICE.md). Preferred format (spoken in English):
+Kevin. [VOICE.md](VOICE.md). Preferred format (spoken in English):
 
 ```text
 S: phase + branch + mcp_gate
@@ -77,7 +81,7 @@ No preamble "I will now…".
 1. **Do not** re-run MCP if `mcp_gate: passed` and context files exist (resume), unless [HANDOFF.md](HANDOFF.md) invariants drifted.
 2. **Do not** re-triage if path/scope/risk is already in STATE (unless the goal changed or invariants drifted).
 3. Before a limit handoff: **stop expanding scope**; close the current phase + write HANDOFF.
-4. Prefer host `code_graph_explore` (required when an index exists) over `read` of 1k+ line files.
+4. Prefer host `code_context` over `read` of 1k+ line files; use targeted reads when maps cannot answer.
 
 ## Do not cut
 
@@ -92,3 +96,6 @@ Use plan-shape.py and GRILL.md for compact contracts. Quality edits happen befor
 independent review/tester; final visual evidence follows the validated tree.
 Use [runtime evidence](../bulma-bus/PERFORMANCE.md) for captured logs and matching
 local checks. Paths in STATE are canonical, even when spec and tickets share a file.
+
+Evaluate workflow changes with [matched experiments](../bulma-bus/EXPERIMENTS.md).
+Recursive harness optimization belongs in those experiments, not every delivery.

@@ -13,7 +13,7 @@ the reviewed SHA and all required checks passing. Empty, skipped, neutral,
 stale or unverified build/test evidence → `unknown`; say "CI did not run"
 when execution is absent.
 What counts as required is in [LOOP.md](../LOOP.md) (CI workflow + GitHub-required;
-ignore review bots).
+run `gate.py --ci-only` for the optional readiness rule).
 
 | Condition | Action |
 |---|---|

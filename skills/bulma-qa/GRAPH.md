@@ -25,8 +25,9 @@ start (PR from args or QA_REQUEST)
 |---|---|---|
 | start | no PR | **stop** (ask) |
 | start | PR present | **admit** |
+| admit | `qa_provider=external` | report external ownership; no STATE/queue mutation; **stop** |
 | admit | `qa_active` holds another **live** PR | **enqueue** and **stop** |
-| admit | slot free, this job, or a claim that expired / was abandoned | **resolve** (claim, or take over and say so) |
+| admit | `qa_provider=bulma` and slot free, this job, or a claim that expired / was abandoned | **resolve** (claim, or take over and say so) |
 | resolve | ok | **plan** |
 | plan | PLAN.md gate (blast-radius, happy + user-break) | **execute** |
 | plan | no route and no endpoint | **stop** (ask) |

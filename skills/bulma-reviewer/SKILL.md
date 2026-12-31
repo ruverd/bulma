@@ -11,7 +11,7 @@ argument-hint: "<PR url | owner/repo#N | branch>"
 
 # Bulma Reviewer (graph)
 
-Orchestrator. Never merge. Chat: `bulma-memory`. Unslop always.
+Orchestrator. Never merge. Chat: `bulma-memory`. Apply Kevin for human-facing communication.
 
 **REQUIRED:** [GRAPH.md](GRAPH.md) · [STATE.schema.md](STATE.schema.md) ·
 bus PROTOCOL.md · skill `bulma-code-review` · `bulma-memory` ·
@@ -32,16 +32,26 @@ Review preserves the user's checkout. Local checks use isolated checkouts;
 regression claims distinguish source inspection from executed tests. Changes
 that depend on another deployment include counterpart and rollout checks via
 the engine's [evidence rules](../bulma-code-review/references/EVIDENCE.md).
-Its approval and changes-requested bodies include a `Model` row identifying
-the executing reviewer, or `unknown` when the runtime exposes no identity.
+Every verdict body includes `Model` and `Reasoning effort` rows identifying
+the executing reviewer's actual settings, or `unknown` per unavailable field.
 Second review while main is busy → worktree + `general-purpose`
 worker per PR. `--force` if CI red. Pending required CI allows pinned review, then waits with retained analysis
 (no PR comment) via `wait_ci`. Draft / conflict / CI-red DEFER is
 expected.
 Worktree and branch rules: [JOBS.md](../bulma-bus/JOBS.md) §Worktree.
+After posting the verdict, remove this job's clean review-only checkout via
+[JOBS.md review cleanup](../bulma-bus/JOBS.md#review-cleanup). Pending CI or
+failed publication keeps it for resume.
 
 Does not spawn developer/qa unless the user asks after the report —
 then write `REVIEW_REQUEST` is inbound only; outbound fix = tell the
 user or write `PR_BUG_FIX` only if authorized **and** the issue is the PR.
 
 Not the fd node `bulma-fd-reviewer`.
+
+Verified external concerns feed [FEEDBACK.md](../bulma-bus/FEEDBACK.md):
+attribute actual stage gaps, save scoped prevention, and draft only actionable
+improvement tasks. A request for changes or LSTM invocation alone proves no
+miss. Issue publication requires authorized policy and an exact destination.
+
+Use the code review preflight `gate.py --ci-only` on the refreshed snapshot before waiting or approving. Only proven optional pending AI QA readiness may be excluded. Preserve all required checks, findings and sign-off gates.

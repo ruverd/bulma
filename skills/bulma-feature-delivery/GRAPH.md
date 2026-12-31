@@ -24,6 +24,9 @@ and tester. After all tickets pass, capture final **evidence**, then ship.
 ticket before starting the next (bundled
 `principle-sequence-verifiable-units`).
 
+Grill is bounded discovery, with a requested interview as an optional mode.
+Compact discovery/spec/tickets form one planning pass over one contract; the
+node names remain separate for resume compatibility.
 Grill, spec, and tickets run on the **main thread**. `plan_critic` is
 main-thread too, except `risk=elevated` which spawns a read-only worker.
 Implement / review / diagnose / tester / evidence / quality / shipper / ci
@@ -44,7 +47,7 @@ are nodes (subagents where the adapter says so).
 | triage | path unclear | DECIDE the narrower path; ASK only last-resort policy |
 | grill | implementation decisions resolved | **spec** |
 | grill | ungrillable | prototype, then DECIDE or ASK |
-| grill | ASK in flight | `waiting_user` **stop** |
+| grill | ASK in flight | `waiting_user` **stop dependent work** |
 | spec | SPEC.md written | **tickets** |
 | tickets | tickets written, seams decided, path=full_feature and risk≠low | **plan_critic** |
 | tickets | tickets written, seams decided, else | **implement** (first unblocked ticket) |
@@ -77,7 +80,7 @@ are nodes (subagents where the adapter says so).
 | plan/implement | missing contract or open blocker | **blocker_handler** |
 | blocker_handler | blocker Done | resume implement |
 | blocker_handler | blocker open | `waiting_blocker` → **end session** |
-| any | user must decide | `waiting_user` **stop** |
+| any | user must decide | `waiting_user` **stop dependent work** |
 | any | context/limit | **handoff** |
 | triage | work_kind=spike | diagnose read-only → `done_report` |
 
@@ -96,7 +99,7 @@ subagents_on_implement: always
 never_merge: true
 stay_draft: true
 chat_language: en  # user-facing messages; this file is English
-voice: unslop
+voice: kevin
 decide_by_default: true
 ask_last_resort_only: true
 architect_checkpoint: last_resort_only
@@ -115,6 +118,6 @@ See [PSTACK.md](PSTACK.md). Grill is [GRILL.md](GRILL.md). Voice is [VOICE.md](V
 - Shipping without TDD evidence on behavior change
 - Auto-merge
 - Interviewing the user through the grill tree
-- Pasting GRAPH.md, `why`, or the parent tool catalog into a worker
+- Pasting GRAPH.md or the parent tool catalog into a worker
 - Spawning plan_critic on debug_fix or light_change
 - Spawning plan_critic on every full_feature (normal is main-thread)

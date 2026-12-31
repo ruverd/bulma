@@ -60,6 +60,28 @@ from review state alone.
 
 ## Prove CI ran on the reviewed head
 
+Refresh the snapshot and run this CI check alongside the existing review and sign-off checks.
+
+```bash
+python3 scripts/gate.py --ci-only --dir "$REVIEW_DIR" --head "$HEAD_SHA" --me "$ME"
+```
+
+Use this JSON `ci_overall` before review, on each wake and before publication.
+Exit 0 permits the CI step only. Exit 1 means inspect the decision and reasons.
+Exit 5 means unverified evidence. The final approval gate runs the same code.
+
+For a raw `PENDING` rollup, `snapshot.py` collects every page of GraphQL
+`statusCheckRollup.contexts` with `isRequired(pullRequestNumber: $number)`
+on both check runs and commit statuses. Only the exact commit status
+`AI QA readiness (#<PR>)` with explicit `isRequired=false` may remain pending.
+It must be the sole pending context for the same repo, PR, base and head.
+All required contexts must succeed. Other optional checks must have succeeded
+or completed as skipped or neutral. Require successful build/test jobs on
+the head. Keep the raw rollup in the report. Never infer optionality from
+a name, description, base branch or empty list of required checks.
+Missing, stale, truncated or ambiguous evidence cannot authorize approval.
+Required QA, failures and concrete review findings keep their usual gates.
+
 `statusCheckRollup` is discovery, not proof that build/tests ran. Use the
 full `HEAD_SHA` and the required-check definition in [LOOP.md](../LOOP.md):
 

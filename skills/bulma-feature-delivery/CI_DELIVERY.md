@@ -81,8 +81,9 @@ Graph `status: done` **only** if `ci.status: green` (when there was a PR).
 
 If this run sits **inside** the `bulma-developer` graph, `done` here
 **does not** finish delivery: the developer orchestrator continues to
-`mergeable` → `request_qa`. QA (comment + evidence on the PR) belongs to
-`bulma-qa`, not this graph. `/bulma-fd` alone **does not** call QA.
+`mergeable` → `request_qa`. With `qa_provider=bulma`, QA (comment + evidence
+on the PR) belongs to `bulma-qa`, not this graph. With `external`, developer
+hands off without touching QA. `/bulma-fd` alone **does not** call QA.
 
 ## User summary
 

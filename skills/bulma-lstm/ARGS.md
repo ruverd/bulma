@@ -15,7 +15,9 @@ Trim. Then, in order:
 | `owner/repo#N` or bare PR number (current repo) | **urls** |
 | empty, no STATE | **stop** — ask for a PR or comment URL |
 
-Flags: `--force` continues past red CI (does not skip conflict rebase).
+Flags: `--force` is accepted for compatibility. Red CI no longer stops admission:
+repair and monitoring are automatic. This flag never bypasses CI completion,
+proof or conflict rebase.
 
 Multiple URLs: same PR stay on one job. Different PRs → admit fans out.
 

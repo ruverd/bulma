@@ -7,8 +7,8 @@ files remain MIT
 
 | Origin | License | Copied skills |
 |---|---|---|
-| [mattpocock/skills](https://github.com/mattpocock/skills) | MIT © Matt Pocock | `grill-with-docs`, `grill-me`, `diagnose`, `to-prd`, `to-issues` |
-| [pstack](https://github.com/poteto/pstack) (Lauren Tan) | MIT © Lauren Tan | `unslop`, `how`, `why`, `tdd`, `blast-radius`, `architect`, `figure-it-out`, `interrogate`, `typescript-best-practices`, `no-comments`, `technical-writing`, `show-me-your-work`, `principle-fix-root-causes`, `principle-prove-it-works`, `principle-sequence-verifiable-units`, `principle-redesign-from-first-principles` |
+| [mattpocock/skills](https://github.com/mattpocock/skills) | MIT © Matt Pocock | `grill-with-docs`, `diagnose`, `to-prd`, `to-issues` |
+| [pstack](https://github.com/poteto/pstack) (Lauren Tan) | MIT © Lauren Tan | `how`, `tdd`, `blast-radius`, `architect`, `figure-it-out`, `interrogate`, `typescript-best-practices`, `no-comments`, `technical-writing`, `principle-fix-root-causes`, `principle-prove-it-works`, `principle-sequence-verifiable-units` |
 | [superpowers](https://github.com/obra/superpowers) (Jesse Vincent) | MIT © Jesse Vincent | `receiving-code-review` |
 | Cursor team kit | as shipped in the original skill | `thermo-nuclear-code-quality-review` |
 
@@ -17,3 +17,7 @@ Vanilla `grill-with-docs` interview-and-wait is off. See
 [`GRILL.md`](skills/bulma-feature-delivery/GRILL.md).
 TDD iron law in [`TDD.md`](skills/bulma-feature-delivery/TDD.md)
 wins over any skip in bundled `tdd`.
+
+Communication uses [Kevin](https://github.com/ruverd/kevin), MIT © 2026 Kevin
+contributors, pinned at `69cc3fb`. See `skills/kevin/SOURCE.md` and its license.
+`unslop` remains a compatibility alias to Kevin; its previous policy is replaced.

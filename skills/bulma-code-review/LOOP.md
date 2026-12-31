@@ -16,7 +16,7 @@ An empty branch-protection required-check list does not waive build/tests.
 Inspect workflow branch/path filters and skipped job/step conditions; only
 executed checks supply evidence. Optional unrelated jobs do not gate approval.
 
-Ignore review-bot check statuses for this CI loop. Their review comments and
+Use `gate.py --ci-only` on every fresh snapshot. Only proven optional pending AI QA readiness may be excluded. Required QA and unknown checks still block approval. Their review comments and
 AI QA `FAIL` findings still gate approval through [PREFLIGHT.md](references/PREFLIGHT.md);
 QA `BLOCKED` does not.
 Required-check success must include actual build/test execution on the reviewed
@@ -86,7 +86,7 @@ and gate.py. If Caller is bulma-reviewer, continue at diagnose → report.
 If required CI failed or is unknown, cancel_wake and DEFER
 (reason=ci_red or ci_unknown) with the issue comment in SKILL §9.
 If the PR is CLOSED or MERGED, cancel_wake and stop.
-Do not post while pending. Do not merge. Chat: `bulma-memory`. Unslop always.
+Do not post while pending. Do not merge. Chat: `bulma-memory`. Apply Kevin for human-facing communication.
 ```
 
 Interval **5m**. Min 60s.

@@ -37,7 +37,7 @@ done_report | escalated
 | `scope` | frontend_only \| backend_only \| mono \| fullstack |
 | `forge` | github \| gitlab \| git |
 | `tracker` | linear \| github_issues \| gitlab \| jira \| none |
-| `pkg` / `*_cmd` / `qa_tool` | from PRODUCT.md |
+| `pkg` / `*_cmd` / `qa_tool` / `qa_provider` | from PRODUCT.md. Missing `qa_provider` resumes as `bulma` |
 | `assignee` / `reviewers` / `reviewers_status` | PRODUCT.md §6. `confirmed` \| `proposed` \| `missing` |
 | `chat_language` | from `bulma-memory` home file. Default `en` |
 | `spec_path` | SPEC.md in detailed mode; TICKETS.md in compact mode |
@@ -57,7 +57,7 @@ done_report | escalated
 
 | Node | Reads | Writes |
 |---|---|---|
-| mcp_context | goal, refs, PRODUCT.md, bulma-memory | mcp_gate, forge, tracker, pkg, *_cmd, qa_tool, tracker_*, branch, repos_*, assignee, reviewers, reviewers_status, chat_language |
+| mcp_context | goal, refs, PRODUCT.md, bulma-memory | mcp_gate, forge, tracker, pkg, *_cmd, qa_tool, qa_provider, tracker_*, branch, repos_*, assignee, reviewers, reviewers_status, chat_language |
 | triage | goal, tracker-context | work_kind, scope, path, risk, risk_reason, route_* |
 | grill | goal, repo, tracker | decisions, approaches, `waiting_user` |
 | spec | decisions | SPEC.md, spec_path |
@@ -65,7 +65,7 @@ done_report | escalated
 | plan_critic | SPEC.md, TICKETS.md, decisions | plan_critic_verdict, plan_critic section |
 | diagnose | sentry/linear, repo | debug (root cause, evidence, one ticket) |
 | implement | one ticket + spec excerpt | code, tdd evidence, files_touched |
-| review | spec, ticket, diff, gates.log | spec_verdict, quality_verdict, review |
+| review | spec, ticket, diff, gates.log | spec_verdict, quality_verdict, review, reviewer_model, reviewer_effort |
 | tester | files, scripts | hard gate + gates.log |
 | evidence | qa_tool, pr_url, sha | fragment, before/after png paths |
 | blast | diff | blast section |

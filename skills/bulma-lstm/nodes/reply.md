@@ -6,7 +6,7 @@ Commands: [GITHUB.md](../references/GITHUB.md). Enter only after prove passes,
 or verify finishes a skip-only run. Never dismiss a failed or unresolved fix.
 
 1. For every in-scope comment, react with 👍 and reply with its disposition,
-   final SHA and evidence. Rewrite through bundled `unslop` before POST. English.
+   final SHA and evidence. Rewrite through bundled `kevin` before POST. English.
    React to the parent review once. Preserve per-comment answers for grouped fixes.
 2. Publish one COMMENT summary per final SHA and analyzed comment set, including
    fixed/skipped items, test evidence and remaining concerns. A body-only COMMENT
@@ -33,7 +33,20 @@ planner for steps 4–5. Its input and API operations are in GITHUB.md. Recomput
 after dismissal rather than replaying an old plan. Dismissal is not approval;
 reviewer gates still require the original reviewer to clear their concern.
 
-Skip-only runs still reply and comment, but never dismiss or re-request. A new
+Skip-only runs with no code changes still reply and comment, but never dismiss
+or re-request. CI-only code fixes use their verified acceptance for proof;
+they do not imply that unresolved review feedback was addressed. A new
 comment ID needs its own reply even if it repeats an old finding. `done` requires
 all applicable actions confirmed or a report that explicitly names pending API
 failures; processed comment IDs alone do not prove the lifecycle completed.
+These are review-lifecycle obligations only. After learn, **ci_watch** is
+mandatory even for skip-only/no-comment runs. Summaries must describe pending
+CI honestly; no final success until all checks are green at the live head.
+
+Human sign-off requests also require
+[request_qa.md](request_qa.md), including skip-only runs. Before a completion
+reply, check fresh QA attachments and per-request coverage. Pending requests
+receive blocker/evidence status only. Link the QA comment and per-criterion
+proof in requesting threads and the summary. Keep actual human approval
+requests open and do not dismiss their CHANGES_REQUESTED review on automated
+QA evidence alone. Evidence-ready means ready for the human to decide.

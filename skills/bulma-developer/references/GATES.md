@@ -36,8 +36,9 @@ Conflicts on this branch → rebase onto origin/<base> when safe, push, re-check
 
 ## Draft
 
-Draft + MERGEABLE + green CI is ready for **bot_review**, then QA.
-Do not mark Ready before QA.
+Draft + MERGEABLE + green CI is ready for **bot_review**, then QA ownership
+resolution. With `qa_provider=bulma`, do not mark Ready before QA. With
+`external`, leave readiness to that provider.
 
 After `QA_RESULT` **PASS** (apply_qa): mark **Ready for Review**
 

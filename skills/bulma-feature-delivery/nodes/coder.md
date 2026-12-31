@@ -25,8 +25,8 @@ See [IMPLEMENTATION.md](../IMPLEMENTATION.md).
 ## Input (only what the parent injects)
 
 Parent prompt = [bulma-host](../../bulma-host/SKILL.md) `spawn_worker`.
-That is the whole prompt. Discovery: host `code_graph_explore` when
-the repo has an index.
+That is the whole prompt. Discovery: request host `code_context`;
+[bulma-host](../../bulma-host/SKILL.md) selects the provider and fallback.
 
 - goal
 - design + relevant decisions
@@ -35,6 +35,8 @@ the repo has an index.
 - review/test findings if this is a re-fix
 - recurring lessons for this repo (`lessons.py` block), when the parent has any
 - project gotchas that match the ticket, when the parent has any
+- project `## Prevention` entries for `development` matching this ticket,
+  per [FEEDBACK.md](../../bulma-bus/FEEDBACK.md)
 - neighbor paths if needed
 
 ## Lessons

@@ -90,7 +90,27 @@ Sibling, only for `fullstack`:
 
 ASK only if the ticket cannot ship without the other side.
 
-## 5. QA tool
+## 5. QA provider and tool
+
+Resolve the forge repo id as `owner/repo`, then resolve `qa_provider` in this
+order:
+
+1. Project memory `## Preferences`: `- qa_provider: bulma|external`
+2. Home memory `## Preferences`: `- qa_provider[owner/repo]: bulma|external`
+3. Default: `bulma`
+
+Repo ids are case-insensitive. An exact project-memory value wins over the
+home mapping. Ignore malformed values and use `bulma`; never guess from repo
+names.
+
+Write `qa_provider` to STATE. `bulma` uses the QA graph below. `external`
+means another system owns post-delivery QA: Bulma must not create a
+`QA_REQUEST`, claim/enqueue the QA slot, wait for a `bulma-qa` marker, or run
+QA directly. Developer and goal graphs hand off after CI is green,
+mergeability is `MERGEABLE`, and bot review has passed or been skipped.
+
+Still discover `qa_tool`. Feature delivery uses it for pre-PR evidence even
+when post-delivery QA is external.
 
 | What exists | `qa_tool` |
 |---|---|

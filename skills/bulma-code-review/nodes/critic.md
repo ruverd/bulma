@@ -58,7 +58,7 @@ majors.
 Every kept or added finding still needs `axis`, `path`, `line`, `trigger`,
 `impact`, `fix`. Return JSON: `{kept, dropped_by_critic, added}`.
 
-Caps: 4 extra Reads, 3 codegraph queries, 2 added blockers.
+Caps: 4 extra Reads, 3 `code_context` queries, 2 added blockers.
 
 ## After the worker
 

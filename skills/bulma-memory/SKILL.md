@@ -52,6 +52,29 @@ Before the first user-facing sentence of any bulma graph, engine, or
 Workers that do not chat skip this. Ship still resolves reviewers
 via [PRODUCT.md](../bulma-feature-delivery/PRODUCT.md) §6.
 
+## Worktree location
+
+The Git fallback worktree directory is a memory preference. Read
+`worktree_root` from `## Preferences` using the normal memory precedence.
+If absent, use `$BULMA_HOME/workspaces`, where `BULMA_HOME` defaults to
+`$HOME/.bulma`. Installation creates this default directory without creating
+or rewriting memory files.
+
+For a custom location, write to home memory, or project memory for a repo-only
+override:
+
+```markdown
+## Preferences
+- worktree_root: /absolute/path/to/workspaces
+```
+
+Resolve the value to an absolute path and pass it as `WORKTREE_ROOT` to
+[JOBS.md](../bulma-bus/JOBS.md#worktree). A leading `~`, `$HOME` or
+`$BULMA_HOME` denotes that directory; expand it as path text, never with
+`eval` or command substitution from the memory value. Create the resolved
+root before Git fallback creation. A custom location does not move existing
+checkouts or change paths chosen by host isolation or Orca.
+
 ## Chat vs forge
 
 | Surface | Language |
@@ -60,7 +83,7 @@ via [PRODUCT.md](../bulma-feature-delivery/PRODUCT.md) §6.
 | GitHub / GitLab (PR body, review, thread, issue comment, dismiss) | **English** |
 | Spec, tickets, commits, CI, skill bodies | **English** |
 
-Unslop always. A PT-BR chat pref does not translate forge text.
+Apply Kevin for human-facing communication. A PT-BR chat pref does not translate forge text.
 
 ## Files
 
@@ -75,6 +98,7 @@ language: pt-BR
 
 ## Preferences
 - short durable notes
+- qa_provider[owner/repo]: external
 
 ## Product
 reviewers: alice, bob
@@ -93,6 +117,13 @@ reviewers: alice, bob
 `language:` is `en` or `pt-BR` (or another BCP-47 tag). Reviewers are
 forge logins, comma-separated, never invented. `## Product` is the
 **confirmed** reviewer list. How it gets filled: PRODUCT.md §6.
+
+QA ownership uses `## Preferences`. Project memory may contain
+`- qa_provider: bulma|external`. Home memory may contain an exact repo mapping:
+`- qa_provider[owner/repo]: bulma|external`. Repo ids are case-insensitive;
+project value wins; missing value defaults to `bulma`. `external` disables
+Bulma QA for that repo, including worktrees, while leaving QA to another
+system. See PRODUCT.md §5.
 
 `## Gotchas` and `## Checks` live only in the **project** file.
 
@@ -122,7 +153,8 @@ Do not duplicate a fact that already lives in the target repo
 | Args | Write |
 |---|---|
 | empty | Print both files. Ask the first `## Open` item if any |
-| `--project` / clearly this-repo (reviewers, assignee, repo notes, gotchas, checks) | project file |
+| `--project` / clearly this-repo (reviewers, assignee, repo notes, gotchas, checks, `qa_provider`) | project file |
+| exact `qa_provider[owner/repo]` mapping | home file |
 | else | home file |
 
 Parse the note. Language / idioma / PT-BR / Portuguese → home
@@ -149,3 +181,25 @@ Open is not grill. Ticket ASK stays [DECISION_POLICY.md](../bulma-feature-delive
 - Block CI, ship, or execute to drain Open
 - Interview a first-run questionnaire
 - Let chat language leak onto the forge
+
+## Verified prevention
+
+`## Prevention` lives only in project memory. Load it with other project
+sections. Each entry has a stable pattern key, stages `development`, `review`
+and/or `qa`, path glob or flow keyword, concrete check and source evidence.
+Pass only matching entries to the affected stage. Missing entries add no work.
+Rules guide investigation and never replace current evidence or product ACs.
+
+```markdown
+## Prevention
+- save-path-parity | development,review,qa | editor/save | Check manual save and autosave reject the same invalid input. | source: <verified finding URL and SHA>
+```
+
+LSTM and reviewer maintain these through [FEEDBACK.md](../bulma-bus/FEEDBACK.md).
+Reuse an existing rule instead of copying it here. Keep domain facts under
+`## Gotchas`. Concurrent workers hand shared writes to the coordinator.
+
+When authorized by the user, project `## Preferences` may also record
+`feedback_issues: publish` and `feedback_repo: owner/repo`. Without publication
+authorization or a known destination, feedback tasks remain local drafts.
+These settings never authorize issue comments, product fixes or skill rewrites.

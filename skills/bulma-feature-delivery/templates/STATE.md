@@ -53,6 +53,7 @@ test_cmd: ""
 lint_cmd: ""
 e2e_cmd: ""
 qa_tool: ""
+qa_provider: "bulma"
 review_fix_loops: 2
 review_fix_loops_used: 0
 test_fix_loops: 2
@@ -88,6 +89,7 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 - **tracker:** linear | github_issues | gitlab | jira | none
 - **pkg / cmds:**
 - **qa runner:** agent-browser | http | none
+- **qa provider:** bulma | external
 - **assignee / reviewers / reviewers_status:** (PRODUCT.md §6)
 - **ID / URL:**
 - **Branch:**
@@ -183,6 +185,8 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 
 ## Review
 
+- **reviewer_model:** unknown
+- **reviewer_effort:** unknown
 - **spec_verdict:** pending | pass | fail
 - **quality_verdict:** pending | pass | fail
 - **Verdict:** pending (pass only if both pass)

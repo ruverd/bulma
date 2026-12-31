@@ -14,6 +14,27 @@ Need = namedtuple("Need", "skill node after before extra_files")
 
 NEEDS = [
     Need(
+        skill="bulma-lstm",
+        node="ci_watch",
+        after="learn",
+        before="report",
+        extra_files=(),
+    ),
+    Need(
+        skill="bulma-lstm",
+        node="ci_fix",
+        after="ci_watch",
+        before="prove",
+        extra_files=(),
+    ),
+    Need(
+        skill="bulma-lstm",
+        node="learn",
+        after="reply",
+        before="report",
+        extra_files=(),
+    ),
+    Need(
         skill="bulma-feature-delivery",
         node="evidence",
         after="tester",
@@ -38,6 +59,13 @@ NEEDS = [
         skill="bulma-lstm",
         node="prove",
         after="patch",
+        before="reply",
+        extra_files=(),
+    ),
+    Need(
+        skill="bulma-lstm",
+        node="request_qa",
+        after="prove",
         before="reply",
         extra_files=(),
     ),

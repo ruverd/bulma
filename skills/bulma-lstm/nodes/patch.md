@@ -9,6 +9,9 @@ No new PR. Draft stays draft. No merge.
 
 ## Before the coder
 
+Set `fix_source=review`. CI-only failures use [ci_fix.md](ci_fix.md), with
+their own evidence and retry counter rather than fabricated comment rows.
+
 [DECISION_POLICY.md](../../bulma-feature-delivery/DECISION_POLICY.md).
 DECIDE by default. Do not ping the user.
 
@@ -37,7 +40,7 @@ Inject: all group comments + dispositions + per-comment acceptance, cause eviden
 grill decisions if any, file whitelist,
 TDD RED/GREEN, same branch. Spawn payload:
 [bulma-host](../../bulma-host/SKILL.md) `spawn_worker`. Forbidden:
-GRAPH.md, `why`, parent tool catalog, production code before RED,
+GRAPH.md, parent tool catalog, production code before RED,
 other tickets, merge, new PR.
 
 Worker lane (cannot spawn): run [coder.md](../../bulma-feature-delivery/nodes/coder.md)
@@ -49,6 +52,11 @@ resort.
 If the SHA changed, recapture After and `gh pr edit --body` so the
 Before → After section matches HEAD.
 [evidence.md](../../bulma-feature-delivery/nodes/evidence.md).
+
+Before completing the PR update, refresh and read back its `## Agent run`
+section per [PR run attribution](../../bulma-host/PR_ATTRIBUTION.md).
+Include the patch workers' actual model/effort pairs. Each affected stacked
+child needs its own section, even when the parent already has one.
 
 Then **prove**. Do not **reply** from this node.
 

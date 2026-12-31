@@ -32,7 +32,8 @@ deliver      fix
         │
     bot_review         skip if no bot; else wait / lstm
         │
-   request_qa  ──bus──►  /bulma-qa
+   request_qa  ──bulma──►  /bulma-qa
+        └────external──►  handoff
         │
    apply_qa
         │
@@ -46,8 +47,10 @@ deliver      fix
 2. Claim the lane ([bulma-bus](bulma-bus.md) JOBS). Busy main → worker + worktree.
 3. **deliver** runs [feature-delivery](bulma-feature-delivery.md) until CI green.
 4. **fix** stays on the existing PR branch.
-5. MERGEABLE + CI green → **bot_review** → envelope `QA_REQUEST`.
-6. On `QA_RESULT` PASS → mark the PR ready. Ready is not merge.
+5. MERGEABLE + CI green → **bot_review** → resolve `qa_provider`.
+6. `bulma` writes `QA_REQUEST`; `external` hands off without queueing QA.
+7. On internal `QA_RESULT` PASS → mark the PR ready. External provider owns
+   readiness. Ready is not merge.
 
 Workers (`bulma-fd-coder`, tester, shipper, …) write the code. The
 graph engineer only walks edges.

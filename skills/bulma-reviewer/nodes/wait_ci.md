@@ -13,3 +13,5 @@ Required CI is pending. Same process as
 
 Loop wake with green → **code_review**.
 Loop wake with red → **code_review** (the skill DEFERS).
+
+Use the code review preflight `gate.py --ci-only` on the refreshed snapshot before waiting or approving. Only proven optional pending AI QA readiness may be excluded. Preserve all required checks, findings and sign-off gates.

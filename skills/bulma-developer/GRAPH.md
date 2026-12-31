@@ -29,10 +29,12 @@
                 │        │
                 ▼        ▼
            request_qa   wait/lstm / escalate
-                │
-      enqueue-or-start QA
-                │
-           QA_RESULT
+            │      │
+     external      bulma
+            │      │
+       handoff  enqueue-or-start QA
+                      │
+                 QA_RESULT
                 │
         ┌───────┼────────────┐
         ▼       ▼            ▼
@@ -65,8 +67,9 @@
 | bot_review | unresolved bot threads, loops left | **lstm** |
 | bot_review | `LSTM_RESULT` | wait for a bot review on the new head SHA |
 | bot_review | loops exhausted | **escalate** |
-| request_qa | QA slot free | **bus → qa** |
-| request_qa | QA slot taken | enqueue; stay on developer |
+| request_qa | `qa_provider=external` | set `handed_off`; no request, queue, or QA run; **stop** |
+| request_qa | `qa_provider=bulma`, QA slot free | **bus → qa** |
+| request_qa | `qa_provider=bulma`, QA slot taken | enqueue; stay on developer |
 | apply_qa | `QA_RESULT` PASS | **ready** (`gh pr ready`) then **done** |
 | apply_qa | FAIL + `PR_BUG` + loops left | **fix** (log the lap first) |
 | apply_qa | FAIL + `PR_BUG` + same finding id as a previous lap | **escalate** (the fix is not converging) |
@@ -86,6 +89,7 @@
 ```yaml
 never_merge: true
 stay_draft: until_qa_pass
+qa_provider: bulma  # PRODUCT.md §5; project/repo memory may set external
 qa_fix_loops: 2   # laps of QA→fix→QA. A lap costs a full QA plus a triage
                   # plus a fix, so this is smaller than fd ci_fix_loops: 5
 review_bot_loops: 3
@@ -93,7 +97,7 @@ review_bot_min_score: 5
 open_pr: true
 reuse_fd_graph: true
 chat_language: en  # default; bulma-memory overrides. This file is English.
-voice: unslop
+voice: kevin
 decide_by_default: true
 ask_last_resort_only: true
 ```

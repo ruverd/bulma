@@ -18,10 +18,12 @@ Orchestrator. You do **not** make the final bug call.
 `bulma-bus` PROTOCOL.md · `bulma-memory` ·
 [DISK.md](../bulma-bus/DISK.md) (`.bulma-*` is **global**, never git root)
 
-Chat: `bulma-memory`. Unslop always. PR link required (args or envelope).
+Chat: `bulma-memory`. Apply Kevin for human-facing communication. PR link required (args or envelope).
 Worktree and branch rules: [JOBS.md](../bulma-bus/JOBS.md) §Worktree.
 
-Init `.bulma-qa/STATE.md`. Walk GRAPH:
+Before STATE or queue mutation, `admit` resolves `qa_provider` via PRODUCT.md
+§5. `external` stops: another system owns QA for that repo. Otherwise init
+`.bulma-qa/STATE.md` and walk GRAPH:
 **admit → resolve → plan → execute**.
 `admit` claims the single QA slot or **enqueues** (never two
 executes). `plan` writes `.bulma-qa/PLAN.md` from the diff (blast radius,
@@ -50,3 +52,9 @@ HTTP still, or by walking the FE screens that call them
 ([PRODUCT.md](../bulma-feature-delivery/PRODUCT.md)).
 Missing UI is not a skip. Unit/CI/`git show` alone is not a complete
 QA execute.
+
+LSTM human-signoff requests use the same graph and queue. Include every
+requested behavior in the plan and publish per-request visual proof before
+returning. Prepare missing local database fixtures and QA auth/provider roles
+through [LOCAL_SETUP.md](references/LOCAL_SETUP.md). Automated evidence never
+counts as the requested human approval.

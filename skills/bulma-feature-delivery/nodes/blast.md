@@ -8,5 +8,6 @@ Prove the safety fact or mark it unproven. Prefer the safer local change (DECIDE
 
 Skip only when [ROUTING.md](../ROUTING.md) says skip: `light_change` and `risk` is not `elevated`. Then **quality** (thermo).
 
-An existing fresh Trail Code map can supply dependent symbols through bulma-host.
-Use its impact list to choose checks; an empty graph result does not prove safety.
+Request dependent symbols through [bulma-host](../../bulma-host/SKILL.md)
+`code_context` and its impact-analysis guidance. Use the impact list to choose
+checks; an empty graph result does not prove safety.

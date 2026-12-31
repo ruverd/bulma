@@ -15,7 +15,7 @@
 
 ## Steps
 
-1. Discover forge, tracker, toolchain, topology, QA tool, assignee,
+1. Discover forge, tracker, toolchain, topology, QA provider/tool, assignee,
    reviewers (PRODUCT.md §6). Write STATE (`reviewers`,
    `reviewers_status`, `assignee`, `chat_language` from `bulma-memory`).
 2. Scan the goal for IDs/URLs.
@@ -33,7 +33,7 @@
 ```text
 result: ok | partial | blocked | skipped
 mcp_gate: passed | passed_partial | failed
-forge / tracker / pkg / typecheck_cmd / test_cmd / qa_tool / scope
+forge / tracker / pkg / typecheck_cmd / test_cmd / qa_provider / qa_tool / scope
 error: ...   # required if blocked; speak in the chat language
 ```
 
