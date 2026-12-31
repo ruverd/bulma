@@ -338,9 +338,11 @@ class ReadinessTest(unittest.TestCase):
                        state='PENDING', isRequired=False)
         self.check = dict(__typename='CheckRun', id='ci', name='CI gate',
                           status='COMPLETED', conclusion='SUCCESS', isRequired=True)
-        self.job = dict(name='turbo test', status='completed', conclusion='success')
+        self.jobs = [dict(name='CI gate', status='completed', conclusion='success'),
+                     dict(name='turbo build', status='completed', conclusion='success'),
+                     dict(name='turbo check · test · build', status='completed', conclusion='success')]
         self.run = dict(headSha=self.head, workflowName='CI', status='completed',
-                        conclusion='success', jobs=[self.job])
+                        conclusion='success', event='push', jobs=self.jobs)
         self.actions = dict(head=self.head, runs=[self.run], error=None)
         self.gate = runpy.run_path(str(SCRIPT.with_name('gate.py')))
         self.first = self.page([self.check], True)
@@ -363,39 +365,54 @@ class ReadinessTest(unittest.TestCase):
         return rollup
 
     def classify(self, rollup=None):
-        return self.gate['classify_ci'](self.actions, rollup or self.collect(), self.pin)
+        rollup = rollup if rollup is not None else self.collect()
+        advisory = self.gate['sole_advisory'](rollup, rollup.get('contexts'))
+        return self.gate['classify_ci'](self.actions, rollup, advisory)
+
+    def verify(self, rollup=None):
+        return self.gate['verified_contexts'](rollup or self.collect(), self.pin, self.head)
 
     def test_optional_readiness(self):
         rollup = self.collect()
         self.assertEqual(rollup['state'], 'PENDING')
+        self.assertIsNotNone(self.verify(rollup))
         self.assertEqual(self.classify(rollup), 'success')
         self.assertEqual(self.gate['classify_ci'](self.actions, rollup), 'pending')
-        for key in ('repo', 'pr', 'head', 'base_ref'):
-            with self.subTest(key=key), patch.dict(self.pin, {key: 'other'}):
-                self.assertNotEqual(self.classify(rollup), 'success')
+
+    def test_unbound_or_unverified_rollup(self):
+        rollup = self.collect()
+        for key, value in [('repo', 'other/other'), ('pr', 820), ('head', 'other'), ('base_ref', 'other')]:
+            with self.subTest(key=key), patch.dict(self.pin, {key: value}):
+                self.assertIsNone(self.gate['verified_contexts'](rollup, self.pin, self.head))
+        pr = self.last['data']['repository']['pullRequest']
+        with patch.dict(pr, headRefOid='other'):
+            self.assertIsNone(self.verify())
+        for change in [dict(isRequired=None), dict(isRequired=0), dict(id='ci')]:
+            with self.subTest(change=change), patch.dict(self.qa, change):
+                self.assertIsNone(self.verify())
+        for change in [dict(isRequired=None), dict(isRequired=0), dict(id='qa')]:
+            with self.subTest(change=change), patch.dict(self.check, change):
+                self.assertIsNone(self.verify())
 
     def test_no_other_pending_or_unproven_status(self):
-        for change in [dict(isRequired=True), dict(isRequired=None), dict(isRequired=0),
-                       dict(context='AI QA readiness (#820)'), dict(context='deploy'),
-                       dict(state='EXPECTED'), dict(state='ERROR'), dict(state='FAILURE'),
-                       dict(state='UNKNOWN'), dict(__typename='CheckRun')]:
+        for change in [dict(isRequired=True), dict(context='AI QA readiness (#820)'),
+                       dict(context='deploy'), dict(state='EXPECTED'), dict(state='ERROR'),
+                       dict(state='FAILURE'), dict(state='UNKNOWN'), dict(__typename='CheckRun')]:
             with self.subTest(change=change), patch.dict(self.qa, change):
                 self.assertNotEqual(self.classify(), 'success')
         for change in [dict(status='QUEUED'), dict(conclusion='FAILURE'), dict(conclusion='SKIPPED'),
-                       dict(conclusion='NEUTRAL'), dict(isRequired=None), dict(id='qa'),
-                       dict(__typename='Other')]:
+                       dict(conclusion='NEUTRAL'), dict(__typename='Other')]:
             with self.subTest(change=change), patch.dict(self.check, change):
                 self.assertNotEqual(self.classify(), 'success')
 
     def test_incomplete_rollup(self):
         for pages in [[self.first], [self.last], [self.first, dict(self.last, errors=['403'])],
                       [self.first, {}], [self.first, self.first]]:
-            self.assertNotEqual(self.classify(self.collect(pages)), 'success')
-        pr = self.last['data']['repository']['pullRequest']
-        with patch.dict(pr, headRefOid='other'):
-            self.assertNotEqual(self.classify(), 'success')
-        for state in ['FAILURE', 'ERROR', 'EXPECTED', 'UNKNOWN', None]:
-            self.assertNotEqual(self.classify(dict(self.collect(), state=state)), 'success')
+            with self.subTest(pages=pages):
+                self.assertIsNone(self.verify(self.collect(pages)))
+        for state in ['FAILURE', 'ERROR', 'EXPECTED']:
+            with self.subTest(state=state):
+                self.assertNotEqual(self.classify(dict(self.collect(), state=state)), 'success')
 
     def test_requires_proven_execution(self):
         for change in [dict(headSha='old'), dict(jobs=[]), dict(jobs_error='403'),
@@ -405,7 +422,7 @@ class ReadinessTest(unittest.TestCase):
         with patch.dict(self.actions, runs=[self.run] * 100):
             self.assertNotEqual(self.classify(), 'success')
         for conclusion in ['failure', 'skipped', 'neutral', None]:
-            with patch.dict(self.job, conclusion=conclusion):
+            with patch.dict(self.jobs[2], conclusion=conclusion):
                 self.assertNotEqual(self.classify(), 'success')
 
 

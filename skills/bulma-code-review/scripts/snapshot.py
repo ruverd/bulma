@@ -36,24 +36,6 @@ ROLLUP = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:String
  } } }'''
 
 
-FAILED_RUN = {'failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required', 'stale'}
-RUN_FIELDS = ('databaseId', 'name', 'status', 'conclusion', 'workflowName',
-              'headSha', 'attempt', 'url')
-ROLLUP = '''query($owner:String!, $name:String!, $number:Int!, $endCursor:String) {
- repository(owner:$owner, name:$name) { pullRequest(number:$number) {
- number headRefOid baseRefName
- commits(last:1) { nodes { commit { oid statusCheckRollup {
- state contexts(first:100, after:$endCursor) {
- totalCount pageInfo { hasNextPage endCursor }
- nodes {
-   __typename
-   ... on StatusContext { id context state isRequired(pullRequestNumber:$number) }
-   ... on CheckRun { id name status conclusion isRequired(pullRequestNumber:$number) }
- }
- } } } } }
- } } }'''
-
-
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -182,99 +164,6 @@ def pr_patch(repo, number, data, checkout):
     return local_patch(checkout, data), 'local'
 
 
-def denial(exc):
-    err = exc.stderr or b''
-    text = err.decode('utf-8', 'replace') if isinstance(err, bytes) else str(err)
-    blob = f'{exc.returncode} {text}'
-    if '403' in blob or 'forbidden' in blob.lower():
-        return '403'
-    return f'exit {exc.returncode}'
-
-
-def try_json(*args):
-    try:
-        return json.loads(gh(*args)), None
-    except subprocess.CalledProcessError as exc:
-        return None, denial(exc)
-    except ValueError:
-        return None, 'unreadable'
-
-
-def graphql_denied(payload):
-    messages = []
-    for item in payload.get('errors') or []:
-        messages.append(item if isinstance(item, str) else str(item.get('message') or item))
-    blob = ' '.join(messages)
-    return '403' if '403' in blob or 'forbidden' in blob.lower() else 'unreadable'
-
-
-def collect_actions(repo, head):
-    payload, err = try_json(
-        'run', 'list', '-R', repo, '--commit', head, '--limit', '100',
-        '--json', ','.join(RUN_FIELDS))
-    if err or not isinstance(payload, list):
-        return {'head': head, 'runs': [], 'error': err or 'unreadable'}
-    runs = []
-    for run in payload:
-        if not isinstance(run, dict) or not isinstance(run.get('databaseId'), int):
-            return {'head': head, 'runs': [], 'error': 'unreadable'}
-        item = {key: run.get(key) for key in RUN_FIELDS}
-        rid = str(run['databaseId'])
-        viewed, jerr = try_json('run', 'view', rid, '-R', repo, '--json', 'jobs')
-        jobs = viewed.get('jobs') if isinstance(viewed, dict) else viewed
-        if jerr or not isinstance(jobs, list):
-            item['jobs'] = None
-            item['jobs_error'] = jerr or 'unreadable'
-        else:
-            item['jobs'] = jobs
-        if str(run.get('conclusion') or '').lower() in FAILED_RUN:
-            try:
-                log = gh('run', 'view', rid, '-R', repo, '--log-failed')
-                item['log_failed_tail'] = '\n'.join(log.decode('utf-8', 'replace').splitlines()[-200:])
-            except subprocess.CalledProcessError as exc:
-                item['log_failed_error'] = denial(exc)
-        runs.append(item)
-    return {'head': head, 'runs': runs, 'error': None}
-
-
-def collect_rollup(repo, number, head):
-    owner, name = repo.split('/')
-    pages, err = try_json(
-        'api', 'graphql', '--paginate', '--slurp', '-f', f'owner={owner}', '-f', f'name={name}',
-        '-F', f'number={number}', '-f', 'query=' + ROLLUP)
-    result = {'repo': repo, 'pr': number, 'head': head, 'state': None, 'error': err or 'unreadable'}
-    if err or not isinstance(pages, list) or not pages:
-        return result
-    nodes = []
-    try:
-        for index, page in enumerate(pages):
-            if page.get('errors'):
-                result['error'] = graphql_denied(page)
-                return result
-            pull = page['data']['repository']['pullRequest']
-            commit = pull['commits']['nodes'][0]['commit']
-            if pull['number'] != number or pull['headRefOid'] != head or commit['oid'] != head:
-                result['error'] = 'PR or head mismatch'
-                return result
-            rollup = commit['statusCheckRollup']
-            contexts = rollup['contexts']
-            identity = (pull['baseRefName'], rollup['state'], contexts['totalCount'])
-            if index == 0:
-                result['base_ref'], result['state'], result['totalCount'] = identity
-            elif identity != (result['base_ref'], result['state'], result['totalCount']):
-                result['error'] = 'rollup changed during pagination'
-                return result
-            if (contexts['pageInfo']['hasNextPage'] is not (index + 1 < len(pages))
-                    or not isinstance(contexts['nodes'], list)):
-                return result
-            nodes.extend(contexts['nodes'])
-    except (KeyError, IndexError, TypeError, AttributeError):
-        return result
-    if len(nodes) != result['totalCount']:
-        return result
-    return {**result, 'contexts': nodes, 'error': None}
-
-
 def pr(repo, number):
     return json.loads(gh('api', f'repos/{repo}/pulls/{number}'))
 
@@ -343,8 +232,6 @@ def collect(repo, number, directory, checkout=None, *, publication=False, admiss
                 for page in value:
                     if page.get('errors') or not ((page.get('data') or {}).get('repository') or {}).get('pullRequest'):
                         raise ValueError('unknown review threads')
-    actions = collect_actions(repo, head)
-    rollup = collect_rollup(repo, number, head)
     after = pr(repo, number)
     if revision(before) != revision(after):
         raise ValueError('PR changed during snapshot; retry collection')
@@ -367,8 +254,6 @@ def collect(repo, number, directory, checkout=None, *, publication=False, admiss
     (directory / 'actions.json').write_text(json.dumps(actions))
     (directory / 'rollup.json').write_text(json.dumps(rollup))
     (directory / 'PR_FILES.txt').write_text('\n'.join(sorted(paths)) + '\n')
-    (directory / 'actions.json').write_text(json.dumps(actions))
-    (directory / 'rollup.json').write_text(json.dumps(rollup))
     (directory / 'pr.json').write_text(json.dumps(after))
     snapshot.update(diff_source=diff_source, risk=risk)
     marker.write_text(json.dumps(snapshot))
