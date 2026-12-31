@@ -9,7 +9,7 @@ in this page are defined in the [glossary](glossary.md).
 ```mermaid
 flowchart LR
   you["/bulma"] --> route{"route<br/>fixed rules first,<br/>Jev second"}
-  route -->|ticket or goal| dev["developer<br/>questions · spec · TDD<br/>draft PR · CI green"]
+  route -->|ticket or goal| dev["developer<br/>questions · spec · TDD<br/>ready PR · CI green"]
   route -->|someone else's PR| rev["reviewer<br/>code review · CI diagnosis"]
   route -->|review on your PR| lstm["lstm<br/>check each comment<br/>fix on the same branch"]
   dev --> qa["qa<br/>browser or HTTP<br/>evidence on the PR"]
@@ -28,7 +28,7 @@ flowchart LR
 
 | Stage | Command | Job |
 |---|---|---|
-| developer | `/developer` | Turns a ticket or goal into a draft pull request with green CI, then asks QA to test it |
+| developer | `/developer` | Turns a ticket or goal into a ready-for-review pull request with green CI, then asks QA to test it |
 | qa | `/qa` | Tests a pull request in a browser or over HTTP and posts the evidence |
 | triage | `/bulma-triage` | Decides whether a problem QA found comes from this pull request, was already there, or is not a bug |
 | reviewer | `/reviewer` | Reviews someone else's pull request and explains any CI failure |
@@ -60,7 +60,7 @@ developer continues. The message files and the stack are called the bus.
 developer
     │
     ▼
-feature delivery ── draft PR, CI green
+feature delivery ── ready PR, CI green
     │
     ▼
    qa ──► triage
@@ -123,7 +123,7 @@ instead of trying again.
 | `qa_fix_loops` | 2 | Endless QA fail, fix, and retest rounds. If the same problem comes back, the run stops at once, because a fix that did not hold once will not hold on the next try |
 | `ci_fix_loops` | 5 | Endless CI fix attempts |
 | `review_fix_loops`, `test_fix_loops` | 2 each | Endless loops inside delivery |
-| `qa_lease_minutes` | 90 | A crashed QA run blocking the queue. After 90 minutes, the next QA run takes the slot and says so |
+| `qa_lease_minutes` | 90 | A stalled QA run blocking the queue. After 90 minutes without progress and once any guarded command has exited, the next QA run can recover the slot |
 | Stack depth | 3 | Stages calling each other in a circle. developer, qa, triage is the deepest real chain |
 
 ## How Bulma gets better

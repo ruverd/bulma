@@ -12,6 +12,7 @@ Engine: [`/bulma-feature-delivery`](bulma-feature-delivery.md).
 - `/developer ABC-123`
 - `/developer the notification inbox on the dashboard`
 - `/developer resume`
+- `/developer ABC-10` where ABC-10 has sub-issues, `/developer ABC-11 ABC-12`, or "stacked: …" (stack mode)
 - Envelope: `QA_RESULT` FAIL + `PR_BUG` (from [QA](bulma-qa.md))
 
 ## Graph
@@ -32,12 +33,11 @@ deliver      fix
         │
     bot_review         skip if no bot; else wait / lstm
         │
-   request_qa  ──bulma──►  /bulma-qa
-        └────external──►  handoff
+   request_qa  ──bus──►  /bulma-qa
         │
    apply_qa
         │
-   PASS → ready
+   PASS → done
    FAIL+PR_BUG → fix
 ```
 
@@ -47,10 +47,22 @@ deliver      fix
 2. Claim the lane ([bulma-bus](bulma-bus.md) JOBS). Busy main → worker + worktree.
 3. **deliver** runs [feature-delivery](bulma-feature-delivery.md) until CI green.
 4. **fix** stays on the existing PR branch.
-5. MERGEABLE + CI green → **bot_review** → resolve `qa_provider`.
-6. `bulma` writes `QA_REQUEST`; `external` hands off without queueing QA.
-7. On internal `QA_RESULT` PASS → mark the PR ready. External provider owns
-   readiness. Ready is not merge.
+5. For one PR, MERGEABLE + CI green → **bot_review** → envelope `QA_REQUEST`.
+6. On `QA_RESULT` PASS, record completion on the tested head. Review status stays as set on the PR.
+
+## Stacked tasks
+
+A Linear parent with open subtasks automatically uses
+[stacked delivery](../../skills/bulma-developer/STACKED.md). Several task
+IDs or an explicit stack also use it. For local feature plans, one PR with
+a coder per slice is the default. Distinct review or rollout boundaries
+can warrant a stack without creating tracker subtasks.
+
+Each child targets the next branch. After a human merges a child, the next
+worker starts with the changes received on its branch. The final umbrella
+targets the default branch. Each PR opens ready for review and keeps its
+CI, mergeability and applicable review gates. Integrated QA runs on the
+umbrella's current combined head with the usual provider and evidence rules.
 
 Workers (`bulma-fd-coder`, tester, shipper, …) write the code. The
 graph engineer only walks edges.

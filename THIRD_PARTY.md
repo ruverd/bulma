@@ -18,6 +18,11 @@ Vanilla `grill-with-docs` interview-and-wait is off. See
 TDD iron law in [`TDD.md`](skills/bulma-feature-delivery/TDD.md)
 wins over any skip in bundled `tdd`.
 
+Task playbook contracts and the project verification recipe adapt ideas from
+[pstack 0.15.30](https://github.com/cursor/plugins/tree/4ec7ffa173eaa70d3d9467a627baf0954645a353/pstack),
+MIT © Lauren Tan. Bulma retains its own graph edges, host adapters and proof helpers.
+
 Communication uses [Kevin](https://github.com/ruverd/kevin), MIT © 2026 Kevin
-contributors, pinned at `69cc3fb`. See `skills/kevin/SOURCE.md` and its license.
+contributors. See [Kevin source](skills/kevin/SOURCE.md) for the pinned revision
+and [license](skills/kevin/LICENSE) for the license terms.
 `unslop` remains a compatibility alias to Kevin; its previous policy is replaced.

@@ -15,6 +15,16 @@ shrink, and proposes the next change.
 | `lookback --since N` | last N days vs the N before |
 | `lookback --since YYYY-MM-DD [--until YYYY-MM-DD]` | explicit window, e.g. since a skill change merged |
 | `lookback --classify` | first label the unlabeled misses in both windows with Jev, then report |
+| `lookback --process DIRECTORY [--repo PATH]` | report explicitly recorded process assessments and delivery outcomes offline |
+
+Process mode uses [offline process improvement](../../bulma-bus/IMPROVEMENT.md),
+not human-review observations or Jev classification. It also works when no review
+observations exist. Print its JSON as-is, then distinguish recurring verified
+process failures, unknown evidence and delivery/replay outcomes. A candidate is
+only a review lead; do not edit skills, persist memory or publish from this report.
+The existing proposal approval and [experiment protocol](../../bulma-bus/EXPERIMENTS.md)
+still apply. `--since`/`--until` apply only to review mode; process mode reports the
+explicit directory's complete cohort.
 
 Rows come from `bulma-lstm` and `bulma-reviewer`
 ([INSIGHTS.md](../../bulma-bus/INSIGHTS.md)). Only human comments count, and a
@@ -39,7 +49,7 @@ Under the current power, a label counts only where it clears the threshold:
 - `generalizable` decisive-no drops the row as a one-off. The header prints how
   many.
 - `lesson_for` fills the `lesson` column: `implementer`, `reviewer`,
-  `repo_rule`, `none`, `mixed` (no majority), or `-` (no acted label).
+  `repo_rule`, `repo_check`, `none`, `mixed` (no majority), or `-` (no acted label).
 
 ## Read the table
 
@@ -74,12 +84,34 @@ depends on `lesson`, and falls back to `guard` when `lesson` is `-` or `mixed`:
 | `implementer` | The cluster's section in [LESSONS.md](../../bulma-feature-delivery/LESSONS.md), which the fd coder and fd reviewer load on every ticket. If the section is missing, add it. `lessons.py` only injects clusters that have a section |
 | `reviewer` | The `guard` section of `bulma-code-review` |
 | `repo_rule` | The target repo's `CLAUDE.md` or `AGENTS.md`. Run `python3 scripts/lessons.py --repo <owner/repo> --kind repo_rule` for that repo's examples and draft one line per cluster from them |
+| `repo_check` | A regression test, lint rule, or configuration check in the target repo. Collect examples with `lessons.py --repo <owner/repo> --kind repo_check`; follow the executable-check contract below |
 | `none` | Nothing. Say so once |
+
+## Executable-check contract
+
+Prefer an existing check over another prompt rule when the defect has a precise,
+repeatable predicate. Do not generate checks from keywords alone. Each proposal
+names the confirmed defect and source PR, owning repo, existing check or new test
+path, command and CI job, and scope where it applies. Prove RED on the bad case
+and GREEN on the fix plus a valid counterexample. Missing infrastructure or zero
+executed assertions cannot count as GREEN. Record logs by path, not pasted output.
+
+Keep the current recurrence thresholds for global lessons. A confirmed individual
+bug can justify a project regression test without asserting a global trend.
+Do not replace an effective check with prose or inject its implementation into
+worker prompts. A check is complete only when the project's normal verification
+runs it. Review the resulting diff and track subsequent misses per reviewed PR.
+
+Each approved structural fix keeps one rule-to-enforcement row in its review
+packet: defect rule, enforcing type/check, bad-case proof, valid-case proof and
+normal CI job. Prefer removing the faulty design over adding another validator.
+If no executable predicate fits, label the remaining judgment rule as unenforced;
+do not claim that adding it to a prompt made the mistake impossible.
 
 Rules for choosing what to propose:
 
 - The cluster's rule already exists and the trend is `up` or `=` after it
-  changed: the change did not work. Say so and propose rewording that rule. Do
+  changed: the change did not work. Say so and prefer a precise executable check, otherwise reword that rule. Do
   not stack a second rule on top of it.
 - No rule exists and the cluster spans 5 or more PRs: propose one, quoting two
   or three patterns from the `--json` `examples`.

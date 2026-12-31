@@ -60,6 +60,10 @@ ok prove-before-reply
 
 has 'Never dismiss an APPROVED review' "$LSTM/nodes/reply.md"
 has 'whose entire feedback' "$LSTM/nodes/reply.md"
+has 'proof_sha' "$LSTM/nodes/prove.md"
+has 'addressed_review_ids' "$LSTM/nodes/prove.md"
+has 'review-actions.py --complete' "$LSTM/nodes/reply.md"
+has 'review-actions.py --snapshot' "$LSTM/references/GITHUB.md"
 has 'requested_reviewers' "$LSTM/references/GITHUB.md"
 has '/dismissals' "$LSTM/references/GITHUB.md"
 has 'Skip-only runs' "$LSTM/nodes/reply.md"
@@ -131,3 +135,5 @@ echo "all passed"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_fix_groups.py"
 
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_review_actions.py"
+
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_review_completion.py"

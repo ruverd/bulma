@@ -23,6 +23,11 @@ never goes above it.
 | tester, shipper | `light` by rule (`dispatch role tester`) |
 | reviewer, quality, plan-critic, debugger, triage, grill | `heavy`, always |
 
+The fd review node may use the explicit local `development_review` opt-in in
+[bulma-host](../bulma-host/references/DEVELOPMENT_REVIEW.md). This is independent
+of cost tiers: one authorized alternative, unchanged verdict criteria, then the
+normal heavy/session worker on operational failure. No other gate changes.
+
 Gates never get a weaker model. Under `shadow` every role prints `heavy`.
 
 ## Rules (in code)
@@ -101,7 +106,11 @@ Quality signals, strongest first:
 3. **loops per unit**.
 
 Cost: `worker_tokens` summed per tier, retries included. Pass `--tokens`
-when the host reports worker usage; leave it out otherwise.
+with the worker's total from `worker_usage`
+([../bulma-host/SKILL.md](../bulma-host/SKILL.md)) on every `result`; leave it
+out when the host shows no number. `report` prints how many units carry a
+count (`15000 (1/2)`) and warns while fewer than half do: per-unit cost from
+a partial ledger is not a comparison.
 
 ## Promotion gate
 

@@ -17,19 +17,18 @@ start (args or REVIEW_REQUEST)
 | admit | idle + one PR | **resolve** |
 | admit | busy or 2+ PRs | one worker+worktree per PR; **stop** on main |
 | start | unresolvable | **stop** |
-| resolve | required CI pending | **code_review** (inspect before wait) |
-| resolve | otherwise | **code_review** |
-| wait_ci | still pending | **stop** (loop wakes in 5m) |
-| wait_ci | green | **code_review** |
-| wait_ci | red / unknown | **code_review** (skill DEFERS) |
-| code_review | analysis retained, CI pending | **wait_ci** |
+| resolve | always | **code_review** (engine preflight runs first) |
+| wait_ci | required CI still pending | **stop** silently (loop wakes in 5m) |
+| wait_ci | inspection admitted | **code_review** |
+| wait_ci | required CI failed | **code_review** (engine publishes `ci_red`) |
+| code_review | preflight found required pending CI, or completed analysis awaits publication CI | **wait_ci** |
 | code_review | published or deferred | **diagnose** |
 | diagnose | always | **report** |
 | report | stacked | `REVIEW_RESULT` + pop |
 | report | invoked alone | chat report only |
 
 Pending wait lives in `bulma-code-review` [LOOP.md](../bulma-code-review/LOOP.md).
-Do not post a `ci_pending` comment.
+Keep all pending receipts internal. Wait silently without chat, Slack, or GitHub output.
 
 ## Nodes
 

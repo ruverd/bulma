@@ -98,7 +98,7 @@ language: pt-BR
 
 ## Preferences
 - short durable notes
-- qa_provider[owner/repo]: external
+- verification_recipe: docs/verification.md
 
 ## Product
 reviewers: alice, bob
@@ -118,12 +118,19 @@ reviewers: alice, bob
 forge logins, comma-separated, never invented. `## Product` is the
 **confirmed** reviewer list. How it gets filled: PRODUCT.md §6.
 
-QA ownership uses `## Preferences`. Project memory may contain
-`- qa_provider: bulma|external`. Home memory may contain an exact repo mapping:
-`- qa_provider[owner/repo]: bulma|external`. Repo ids are case-insensitive;
-project value wins; missing value defaults to `bulma`. `external` disables
-Bulma QA for that repo, including worktrees, while leaving QA to another
-system. See PRODUCT.md §5.
+`second_opinion:` under `## Preferences` turns on a second critic on another
+model for elevated-risk plans: `codex`, `gemini`, or `claude`. Leave it out
+for `off`. It names a CLI installed on this machine, so it is usually a user
+preference, not a project one. How it runs: `bulma-host` §Second opinion.
+
+`development_review:` under `## Preferences` enables an optional alternative
+executor for the fd code review node. Value: an absolute local JSON config path,
+or `off`. Home → shared project → worktree precedence applies. No configuration
+keeps the current reviewer. Store adapter mechanism and authorized candidate
+order outside Git, never live quota as durable truth. This is independent of
+`second_opinion` for plans. Contract and synthetic example:
+[Development review](../bulma-host/references/DEVELOPMENT_REVIEW.md).
+Do not create this preference or a personal adapter without the user's request.
 
 `## Gotchas` and `## Checks` live only in the **project** file.
 
@@ -142,6 +149,9 @@ system. See PRODUCT.md §5.
 Do not duplicate a fact that already lives in the target repo
 (`AGENTS.md`, `CODEOWNERS`, `REVIEW.md`).
 
+The feature-delivery tester also supports [scoped regressions and feature line
+coverage](references/TESTER_CHECKS.md) configured in this file.
+
 ## `/memory`
 
 ```text
@@ -153,8 +163,7 @@ Do not duplicate a fact that already lives in the target repo
 | Args | Write |
 |---|---|
 | empty | Print both files. Ask the first `## Open` item if any |
-| `--project` / clearly this-repo (reviewers, assignee, repo notes, gotchas, checks, `qa_provider`) | project file |
-| exact `qa_provider[owner/repo]` mapping | home file |
+| `--project` / clearly this-repo (reviewers, assignee, repo notes, gotchas, checks) | project file |
 | else | home file |
 
 Parse the note. Language / idioma / PT-BR / Portuguese → home

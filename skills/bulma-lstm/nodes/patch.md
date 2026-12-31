@@ -9,9 +9,6 @@ No new PR. Draft stays draft. No merge.
 
 ## Before the coder
 
-Set `fix_source=review`. CI-only failures use [ci_fix.md](ci_fix.md), with
-their own evidence and retry counter rather than fabricated comment rows.
-
 [DECISION_POLICY.md](../../bulma-feature-delivery/DECISION_POLICY.md).
 DECIDE by default. Do not ping the user.
 
@@ -28,6 +25,9 @@ the trigger and the fix, a neighbor pattern exists.
 
 Grill ASK → `waiting_user`, stop. Resume continues here.
 
+Record `pre_patch_tree` before the first feedback-driven edit, after any
+initial conflict rebase. Keep that baseline across fix groups and retries.
+
 ## Coder
 
 Follow [implement.md](../../bulma-feature-delivery/nodes/implement.md) +
@@ -35,6 +35,13 @@ Follow [implement.md](../../bulma-feature-delivery/nodes/implement.md) +
 per group; related comments share discovery and one coherent implementation.
 Groups execute sequentially on the same branch. Never parallelize overlapping
 writes. Reuse that coder for corrections, except the final retry uses a fresh one.
+
+For each confirmed behavior defect in scope, apply
+[executable prevention](../../bulma-bus/FEEDBACK.md#make-a-confirmed-fix-executable).
+Verify any review suggestion against the current code. Include or extend the
+smallest relevant check in the same fix when it fits, and record RED/GREEN
+evidence for the original trigger. A broader prevention belongs in `learn`
+as a follow-up candidate.
 
 Inject: all group comments + dispositions + per-comment acceptance, cause evidence,
 grill decisions if any, file whitelist,
@@ -53,10 +60,12 @@ If the SHA changed, recapture After and `gh pr edit --body` so the
 Before → After section matches HEAD.
 [evidence.md](../../bulma-feature-delivery/nodes/evidence.md).
 
-Before completing the PR update, refresh and read back its `## Agent run`
-section per [PR run attribution](../../bulma-host/PR_ATTRIBUTION.md).
-Include the patch workers' actual model/effort pairs. Each affected stacked
-child needs its own section, even when the parent already has one.
+Before completing the PR update, apply and read back
+[PR run attribution](../../bulma-host/PR_ATTRIBUTION.md). Include only known
+patch worker model identities with their roles; never publish effort or unknown
+placeholders. Omit `## Agent run` when no contributor model is known. Apply the
+same rule independently to each affected stacked child.
+
 
 Then **prove**. Do not **reply** from this node.
 

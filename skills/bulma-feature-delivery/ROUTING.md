@@ -16,6 +16,11 @@ route_confidence: high | medium | low
 route_reason: "..."
 ```
 
+Select the orthogonal task contract using [PLAYBOOKS.md](PLAYBOOKS.md).
+Read-only investigation takes precedence over all delivery paths and fullstack.
+Refactoring, performance and skill authoring retain path/risk classification;
+the playbook changes the proof required, not permission to skip graph gates.
+
 | Looks like | path |
 |---|---|
 | New behavior, UX, or a rule that needs grilling | `full_feature` |
@@ -25,6 +30,10 @@ route_reason: "..."
 If the ticket is both a bug and a redesign: DECIDE `debug_fix` when the AC is "restore X"; DECIDE `full_feature` when the ticket asks for new behavior. Do not ASK the path.
 
 `debug_fix` never skips root cause. If diagnose finds a missing feature, re-route to `full_feature` (grill).
+
+Explicitly bounded [defensive remediation](playbooks/defensive-remediation.md)
+uses `debug_fix` and elevated risk. Its diagnosis and TDD use the cited static
+baseline and corrected-behavior verification defined by that contract.
 
 `light_change` still TDD if behavior changes. If you cannot write a failing test, upgrade the path yourself (DECIDE). Do not ASK to upgrade.
 
@@ -81,7 +90,7 @@ Use when: new feature, multi-file design still open. Auth/billing/contract as **
 ### `debug_fix`
 
 ```
-triage → diagnose → one ticket (RED repro) → implement → blast → quality → review → tester
+triage → diagnose → one regression ticket → implement → blast → quality → review → tester
        → evidence → shipper → ci_watch
 ```
 
@@ -99,7 +108,9 @@ Skip grill. Skip blast unless `risk=elevated`. Still a subagent for product code
 
 ### `spike`
 
-Read-only diagnose. `done_report`. No PR. If it is a bug, re-route `debug_fix`. If it is a feature, re-route `full_feature`.
+Read-only diagnose under Investigation. Check its proof, then `done_report`.
+No PR. Finding a bug or feature produces a cited recommendation; implementation
+requires a delivery request. Do not convert a read-only question into a fix.
 
 ## Stages
 
@@ -110,7 +121,7 @@ Read-only diagnose. `done_report`. No PR. If it is a bug, re-route `debug_fix`. 
 | diagnose | no | **required** | no |
 | spec + tickets | yes | one ticket | one ticket |
 | plan_critic | skip if `risk=low`; else yes | no | no |
-| TDD | yes | yes (repro test) | if behavior |
+| TDD | yes | yes (selected playbook's evidence) | if behavior |
 | review | yes | yes | yes |
 | tester | yes | yes | yes |
 | evidence | yes | yes | yes |

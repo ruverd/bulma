@@ -16,32 +16,43 @@ or verify finishes a skip-only run. Never dismiss a failed or unresolved fix.
    after its reply. Skip/disputed or unresolved comments stay open.
 4. When code changed and prove passed, dismiss active `CHANGES_REQUESTED` reviews
    whose entire feedback, including body findings, is proved addressed. Include
-   fix SHA, evidence and summary URL in the dismissal reason. Re-fetch the exact
-   review and live head before dismissal. Never dismiss an APPROVED review,
-   another unresolved concern, or a request just to unblock merge.
-5. Refresh review state. Re-request each original reviewer only when code changed
+   fix SHA, evidence and summary URL in the dismissal reason. Run
+   `review-actions.py --complete` with the whole-PR snapshot and coverage in
+   [GITHUB.md](../references/GITHUB.md). The command reconciles each reviewer
+   independently, then checks readiness. Never dismiss an APPROVED review
+   or a review with unresolved findings or human sign-off.
+5. Mark an open draft ready through that command only. Require confirmed
+   replies, summary and applicable thread resolutions, no active change
+   requests or other actionable feedback, no pending human sign-offs or release
+   blockers, and matching proof plus applicable gates. When the Charlie
+   `release-blocker` label is present, prove the findings it represents before
+   readiness and remove it only at that same gate. Report each result separately.
+6. Refresh review state. Re-request each original reviewer only when code changed
    and their latest decisive status is not `APPROVED`, overall review decision is
    not `APPROVED`, and they are not already requested. Record successful requests
    by reviewer + fix SHA. A later COMMENTED review does not erase an approval.
-6. Record completed replies, resolutions, dismissals, summary URL and requests
-   only after GitHub confirms them. Failed permission/API actions remain pending
-   and appear in report. Continue independent replies; never claim completion of
-   a rejected mutation. New head during mutations returns to verify/prove.
+7. Record completed replies, resolutions, dismissals, readiness, label removal,
+   summary URL and requests only after GitHub confirms them. Failed permission
+   or API actions remain pending and appear in report. Continue independent
+   replies. New head during mutations returns to verify/prove.
 
-Use `scripts/review-actions.py` with freshly collected state as the deterministic
-planner for steps 4–5. Its input and API operations are in GITHUB.md. Recompute
-after dismissal rather than replaying an old plan. Dismissal is not approval;
-reviewer gates still require the original reviewer to clear their concern.
+Run completion even when every comment was already acknowledged and this run
+has pending proved review actions. When CI is still running and the PR is
+otherwise eligible for readiness, poll on the same head with short checks as
+in [ci_watch.md](../../bulma-feature-delivery/nodes/ci_watch.md), within the
+run's budget. Refresh the gate evidence and rerun completion once it passes.
+Save resumable completion state for a pending check or API failure. Reassess
+coverage if feedback changed. Report the exact ID and error for any unconfirmed
+dismissal. If a processed change request remains active and wasn't eligible,
+report its missing coverage or failed guard. Refresh the PR's
+`reviewDecision` and reviews before planning re-requests. Dismissal does not
+grant reviewer approval.
 
-Skip-only runs with no code changes still reply and comment, but never dismiss
-or re-request. CI-only code fixes use their verified acceptance for proof;
-they do not imply that unresolved review feedback was addressed. A new
+Skip-only runs still reply and comment. They need saved feedback-fix proof
+on the same head to resume pending completion actions. A new
 comment ID needs its own reply even if it repeats an old finding. `done` requires
 all applicable actions confirmed or a report that explicitly names pending API
 failures; processed comment IDs alone do not prove the lifecycle completed.
-These are review-lifecycle obligations only. After learn, **ci_watch** is
-mandatory even for skip-only/no-comment runs. Summaries must describe pending
-CI honestly; no final success until all checks are green at the live head.
 
 Human sign-off requests also require
 [request_qa.md](request_qa.md), including skip-only runs. Before a completion

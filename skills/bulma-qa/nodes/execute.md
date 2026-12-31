@@ -1,6 +1,7 @@
 # Node: execute
 
 **Verb:** test  
+Pass the bound job and attempt to each execute node.
 Follow [../references/EXECUTION.md](../references/EXECUTION.md).
 Walk `.bulma-qa/PLAN.md` in order. Do not skip `intent: user-break`.
 Do not invent extra surface on the scripted walk. Clips:

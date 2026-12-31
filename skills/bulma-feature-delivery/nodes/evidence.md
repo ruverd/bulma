@@ -18,6 +18,14 @@ when ROUTING.md skips blast. GRAPH.md owns the edges.
 
 ## Before capture
 
+Before final capture, run this skill's `scripts/playbook.py check --state <STATE.md>
+--repo <worktree>`. Incomplete proof returns to the step's owning node within
+existing caps. Do not skip it or declare completion from a pending row.
+For defensive remediation, pass the fresh `--environment <fingerprint>`
+and use the [contract's evidence](../playbooks/defensive-remediation.md).
+The runtime Before rules below apply to ordinary delivery. On the defensive
+playbook use the cited static baseline and capture only the isolated After.
+
 This node owns the rule. Neighbors get one sentence, not a copy.
 
 - After the worktree exists, before the first RED, when a UI route
@@ -70,7 +78,7 @@ Keep the PNGs on disk. There is no PR yet. Shipper attaches them with
 
 Write `$BULMA_ROOT/.bulma-feature-delivery/pr-body-evidence.md`.
 
-Fill **How tested** (commands + exit codes from `gates.log`) and
+Fill **How tested** (commands + recorded exit codes + runtime receipt paths) and
 **Before → After** (local PNG paths, fenced output, or `n/a`).
 Shipper inlines the fragment into
 [../templates/PR_BODY.md](../templates/PR_BODY.md), then replaces
@@ -96,4 +104,5 @@ summary: ...
 - Do not invent a pass. Missing After on a UI change is a fail.
 - Do not open, merge, or push the PR.
 - Do not change product code.
-- Do not retype `gates.log` exit codes from memory.
+- Read exit codes from the runtime receipts cited in STATE, never from memory
+  or the status of a later log-summary command.

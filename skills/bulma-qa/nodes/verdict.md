@@ -2,18 +2,20 @@
 
 **Verb:** close
 
-1. Map TRIAGE_RESULT via [../references/HANDOFF.md](../references/HANDOFF.md).
+1. Check the bound attempt, including on return from triage. Map TRIAGE_RESULT via [../references/HANDOFF.md](../references/HANDOFF.md).
 2. **Post the PR comment** with evidence attached (UI video
    and/or HTTP stills) —
    [../references/COMMENT.md](../references/COMMENT.md)
    (`../scripts/publish-evidence.sh`, never `gh gist create` on
    binaries). No comment → this node has not finished.
-   Write `video_url` and `comment_url` into STATE.
-3. Write `QA_RESULT` envelope. Pop stack.
-4. Run caller `apply_qa` (if developer is on the stack) **before**
-   starting another QA.
-5. Clear `qa_active` and `qa_claimed_at`. Dequeue next
-   (`bulma-bus/JOBS.md`).
+   Write `video_url` and `comment_url` into STATE under the lease guard.
+3. Under the lease guard, write `QA_RESULT` and pop the matching stack frame.
+   Renew at this handoff.
+4. Run the matching caller's `apply_qa` (if developer is on the stack)
+   **before** starting another QA. Check the attempt before applying the
+   handoff and renew after the caller records the result.
+5. Release and dequeue with [JOBS.md](../../bulma-bus/JOBS.md#release-and-dequeue).
+   If the helper reports `not_owner`, stop without touching the queue or stack.
 6. If `.bulma-goal/STATE.md` has `loop_id` and COMPLETE.md is satisfied
    (or a head-SHA comment now exists), `scheduler_delete` that loop.
 

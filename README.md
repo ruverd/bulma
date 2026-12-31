@@ -3,6 +3,9 @@
 Bulma is a software factory for coding agents. You give it a ticket, and it
 takes the work from plan to a tested pull request, then waits for you to merge.
 
+[Task playbooks](docs/task-playbooks.md) define the proof each kind of work needs,
+including read-only investigations, refactoring equivalence and measured performance.
+
 It runs inside the coding agent you already use: Claude Code, Codex, Cursor, or
 Grok. You type one command, `/bulma`, and it decides which step comes next.
 
@@ -16,9 +19,8 @@ Grok. You type one command, `/bulma`, and it decides which step comes next.
 
 ## What Bulma promises
 
-- **You merge. Bulma never does.** Every pull request stays a draft until
-  its checks pass, it has no merge conflicts, and QA has attached proof that it
-  works.
+- **You merge. Bulma never does.** New delivery PRs open ready for review.
+  CI, applicable reviews, and QA still gate delivery.
 - **Code is written test-first.** A fresh worker agent writes a failing test,
   then the code that makes it pass, one ticket at a time.
 - **Every change is tested like a user would test it.** QA clicks through the
@@ -38,7 +40,7 @@ agent's own permission settings are the real boundary. Read
    into small tickets.
 2. **Build.** A worker agent does each ticket test-first. Bulma checks the result
    against the spec and runs your tests, linter, and type checker.
-3. **Ship.** Bulma opens a draft pull request and waits for CI. If CI fails,
+3. **Ship.** Bulma opens a pull request ready for review and waits for CI. If CI fails,
    it fixes the cause and pushes again.
 4. **QA.** Bulma tests the change the way a user would, happy path and broken
    input, and comments on the pull request with the evidence.
@@ -208,9 +210,10 @@ licenses.
 Bulma bundles [Kevin](skills/kevin/SKILL.md) for human-facing output. Setup
 installs it alongside the graphs; no Rust binary or model API is required.
 The default starter is `tony-stark`, with optional dry humor for ordinary
-conversation. Reviews use `professional-reviewer`; serious or uncertain contexts
-disable humor. Existing language preferences and technical output contracts stay
-in force. Legacy `unslop` calls forward to Kevin.
+conversation. Reviews default to `professional-reviewer`. Incidents, sensitive
+situations and external audiences suppress humor by default. Missing context
+alone allows light humor when the selected voice permits it. Language preferences
+and technical output contracts stay in force. Legacy `unslop` calls forward to Kevin.
 
 Supply a project `.kevin/config.json` for custom voices and routing. With the
 optional [Kevin CLI](https://github.com/ruverd/kevin), run `kevin voices`,

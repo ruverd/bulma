@@ -125,6 +125,28 @@ has 'risk=elevated' "$FD/nodes/plan_critic.md"
 has 'Expert gap' "$FD/nodes/plan_critic.md"
 has 'Proof oracle' "$FD/nodes/plan_critic.md"
 has 'spawn' "$FD/nodes/plan_critic.md"
+# The critic sees artifact + contract, never the conclusion, and every row is
+# reconciled against the text before it counts.
+has 'never the conclusion' "$FD/nodes/plan_critic.md"
+has '## Reconcile' "$FD/nodes/plan_critic.md"
+for class in contract fix trade-off noise; do
+  has "**$class**" "$FD/nodes/plan_critic.md"
+done
+# Second opinion: opt-in, another vendor, stdin, read-only, never a silent skip.
+has 'second_opinion: off | ran | failed' "$FD/nodes/plan_critic.md"
+has 'second_opinion` | off \| ran \| failed' "$FD/STATE.schema.md"
+has 'second_opinion:' "$FD/templates/STATE.md"
+has 'second_opinion:' "$ROOT/skills/bulma-memory/SKILL.md"
+has '## Second opinion' "$ROOT/skills/bulma-host/SKILL.md"
+has 'SECOND_OPINION.md' "$ROOT/skills/bulma-host/SKILL.md"
+has 'different vendor' "$ROOT/skills/bulma-host/references/SECOND_OPINION.md"
+has 'Read-only mode is required' "$ROOT/skills/bulma-host/references/SECOND_OPINION.md"
+has 'Never skip it silently' "$FD/nodes/plan_critic.md"
+# Floor guard: first tester command, exit 2 is never a pass, reviewer runs it too.
+has 'floor-guard.py' "$FD/nodes/tester.md"
+has 'never as a pass' "$FD/nodes/tester.md"
+has 'Floor guard:' "$FD/templates/STATE.md"
+has 'floor-guard.py' "$ROOT/skills/bulma-code-review/references/EVIDENCE.md"
 # Must not run on bugs.
 if ! tr '\n' ' ' < "$FD/nodes/plan_critic.md" | grep -E -q 'Skip.{0,80}debug_fix'; then
   fail "plan_critic.md must skip debug_fix"
@@ -241,6 +263,32 @@ repo_of() { (cd "$1" && export BULMA_HOME=/h && eval "$snippet" && printf '%s' "
 rm -rf "$MW"
 ok memory-shared-across-worktrees
 
+# --- stacked task: orchestrator fans out, children run Bulma, CI owned by main ---
+
+ST="$DEV/STACKED.md"
+need "$ST"
+need "$DEV/nodes/stack.md"
+has 'nodes/stack.md' "$DEV/GRAPH.md"
+has '**stack**' "$DEV/GRAPH.md"
+has 'STACKED.md' "$DEV/ARGS.md"
+has 'STACKED.md' "$DEV/nodes/admit.md"
+has 'mode=stack' "$DEV/nodes/resume.md"
+has 'stack' "$DEV/STATE.schema.md"
+has 'STACKED.md' "$FD/GRAPH.md"
+has 'STACKED.md' "$FD/nodes/triage.md"
+has 'stack child' "$ROOT/skills/bulma-bus/JOBS.md"
+has 'end-to-end yourself, in this worktree' "$ST"
+has 'active.start_sha' "$ST"
+has 'STACK.plan.json' "$ST"
+has 'gh pr checks' "$ST"
+has 'fresh** fix worker' "$ST"
+has 'ci_fix_loops' "$ST"
+has 'head/base links' "$ST"
+has 'Bulma never merges' "$ST"
+ok stacked-orchestration
+
 echo "all passed"
 
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_feature_flow.py"
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_delivery_stack.py"
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_delivery_publication.py"

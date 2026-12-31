@@ -66,8 +66,14 @@ Map each `AC.md` bullet to code in the diff. Rewrite `AC.md` as:
 - missing | <criterion>
 ```
 
-`missing` or a behaviour added beyond the ticket that changes existing flows:
-finding, `axis: spec`. Wording mismatches are nits — silent.
+`missing` mandatory acceptance evidence: **medium**, `axis: spec`. Quote the
+criterion, link its source, and check the PR body, attachments and replies for
+results or an accepted waiver. Record the required stage. Report a pre-merge
+evidence gap in the merge guidance and a post-deploy gap as due after
+deployment. Use verdict §8 to decide the code review. Optional evidence is a
+nit. Required mutation-red results are separate from normal green CI.
+Other missing behaviour or behaviour added beyond the ticket that changes existing flows:
+finding, `axis: spec`, severity from verdict §6. Wording mismatches are nits — silent.
 `AC.md` of `none` → skip this phase as the table above.
 
 ### Phase 4 — Tests
@@ -75,9 +81,10 @@ finding, `axis: spec`. Wording mismatches are nits — silent.
 Run **before** correctness. Tests state what the PR claims to do.
 
 Apply [EVIDENCE.md](../references/EVIDENCE.md), Tests that distinguish the
-defect. Trace assertions to production code, inspect weakened tests and record
-whether a regression comparison actually ran. Use isolated execution for
-local checks. Static inspection is not a runtime reproduction.
+defect. Trace assertions to production code, verify the selected failure case
+against the applicable CI attempt, and record whether a regression comparison
+actually ran. Use isolated execution for local checks. Static inspection is
+not a runtime reproduction.
 
 New meaningful logic with no test is a **major**, `axis: tests`. Also: test
 asserts a mock instead of behaviour, error path untested, `it` description
@@ -93,7 +100,7 @@ that no CI workflow turns on, a spy with no assertion on its calls.
 For each changed exported symbol, find importers, callers and tests one hop
 outside the diff, even when tests in the diff pass. For changed API consumers,
 read the provider/serializer or shared client wrapper too. Use existing caps;
-if a required hop cannot be checked, declare incomplete coverage and DEFER.
+if a required hop cannot be checked, declare incomplete coverage (§7 in verdict.md; never a COMMENT review).
 For config or workflow changes without exports, search for scripts/tests that
 assert the changed keys, action names or paths. A checkout-action replacement
 can break a security guard test outside the workflow diff.
@@ -142,12 +149,17 @@ migration reversibility and backfill, id or tenant scoping on every query that
 touches shared tables. User input reaching a typed column (uuid, int, enum)
 with no format check, so a bad value is a 500 instead of a 400 or 404.
 
+At the start of this phase on either pass, generate
+[pinned contract leads](../references/EVIDENCE.md#contract-discovery) for the
+active patch. Use the locations to start the trace, then read the actual code
+at `HEAD_SHA`.
+
 Trace provider → client wrapper → consumer and compare test mocks with that
 actual wire shape. For `{ success, data }`, identify exactly where the envelope
 is unwrapped. A mock returning a bare array cannot prove a consumer handles the
 real envelope. Read neighboring contract tests even if this diff has tests.
 Record the paths and shapes checked in Coverage. An unavailable external
-contract that could crash the feature is a blocker-level uncertainty.
+contract that could crash the feature goes under Not verified, with the shape you assumed.
 
 A write that spans two stores, or an external provider and a local table: say
 what state is left when the second step fails, and what a retry or an
@@ -233,13 +245,97 @@ is a nit or drop.
 diff is a **nit**. A lockfile hunk that cannot be explained by the
 `package.json` (or equivalent) change is a **major**.
 
+### Phase 9d — Behavior checks across files
+
+Run once before Phase 10, after merging any batches. Use the pinned full
+patch for a deep pass or the pinned delta and its affected callers for a
+light pass. Check every change to observable behavior, including changes to
+configuration, workflows, and executable instructions. Use the existing
+read and caller-query budgets and fetch narrow pinned excerpts for missing
+links.
+
+For low risk, trace the smallest concrete case that would distinguish each
+changed behavior from a regression. Include changed defaults, error paths,
+or sibling entry points when they determine the outcome. For high risk, list
+the affected contracts and independently compare the reachable variants
+and combinations below. Keep looking after the first failing case. Use
+the independent critic only when the risk classifier requires it.
+
+1. **State transitions (`transitions`).** Start with the state or input the
+   changed reader now trusts. Find who sets it and who clears or replaces it,
+   including unchanged writers. List each reachable sibling operation on the
+   same state before tracing it. Exercise full and incremental variants
+   independently where both exist. For operations that update several records
+   or stores, compare the exact IDs written or cleared by each step with the
+   IDs the reader uses. Check updated records, their related records, and
+   records with an independent assignment or lifecycle.
+2. **Overlapping inputs (`overlap`).** Run the changed selector, merge, or
+   aggregate with inputs that refer to the same item in multiple roles,
+   arrive in a different order, or supply competing values. Trace the same
+   item with each role by itself and with both roles present. Include inputs
+   that reach only an indirect path and already have persisted state. Where a
+   second pass fills missing items, track each item's contribution and the
+   identity used to mark it counted, including an item that can be both a
+   container and a terminal record. When choosing between timestamps or
+   other ordered values, use two unequal valid values as well as any
+   applicable missing or invalid value. Trace who produced each value. If
+   one value is initialized from a later event or generated by a rollup,
+   pair it with a genuine earlier observation. Try each precedence order
+   with and without the eligibility marker for any override. Compute exact
+   totals before rounding, formatting, or downstream defaults.
+3. **Related paths (`related_paths`).** Compare changed and existing entry
+   points that promise the same behavior, including direct and indirect paths
+   where both are supported. Follow each to the common output or invariant.
+   Derive the expected outcome from the requirement, the pinned base, or
+   a domain invariant. When the stated change leaves part of the output
+   alone, compare that part against base for each live branch. New code
+   comments and assertions that mirror the implementation cannot establish
+   a new contract. Check whether the existing assertion distinguishes the
+   wrong result from the right one.
+
+Record the checked head and cases in `$REVIEW_DIR/behavior-checks.json`. Each
+applicable category has a `cases` array. An inapplicable category has
+`not_applicable` with a reason grounded in the pinned patch. Give the expected
+and observed result, even if they match. For `unverified`, describe the missing
+evidence in `observed` and follow the existing uncertainty and coverage rules.
+Record at least one concrete case when behavior changes. A prose-only edit,
+a verified behavior-preserving refactor, or an empty delta can use
+`{"head": "<reviewed SHA>", "no_behavior_change": "<reason grounded in the pinned patch>"}`
+instead. Confirm that changed prose does not drive runtime or agent behavior
+before using that form.
+
+```json
+{
+  "head": "<reviewed SHA>",
+  "checks": {
+    "transitions": {"cases": [{
+      "input": "<reachable starting state and action>",
+      "expected": "<observable result>",
+      "observed": "<result from tracing the pinned code or running a check>",
+      "evidence": ["src/write.ts:12", "src/read.ts:34"],
+      "outcome": "match | finding | unverified",
+      "finding_title": "<exact final title, only for outcome=finding>"
+    }]},
+    "overlap": {"not_applicable": "<reason>"},
+    "related_paths": {"not_applicable": "<reason>"}
+  }
+}
+```
+
+Add every proven material failure to the same findings ledger. Distinct
+scenarios with different fixes are separate findings, even at the same line.
+When cases share one fix, include each concrete trigger and effect in the
+finding so the review retains both outcomes.
+If the critic refutes a case with stronger pinned evidence, update the case.
+If findings are combined, update its title to match the final bound finding.
+
 ### Phase 10 — Self-verify then bind (never skipped)
 
 No new reading in this phase. Every surviving finding must carry all of:
 
 ```json
 {
-  "severity": "blocker | major",
+  "severity": "blocker | major | medium | nit",
   "axis": "spec | tests | correctness | contract | security | standards | perf | a11y | deps",
   "path": "src/x.ts",
   "line": 42,
@@ -255,6 +351,10 @@ No new reading in this phase. Every surviving finding must carry all of:
   "instances": ["src/z.ts:88", "src/w.ts:12"]
 }
 ```
+
+For a medium acceptance-evidence finding with no code line, use `kind: acceptance`, `criterion` (the exact requirement) and `evidence_url` (its source), plus the trigger (what result is missing), impact and fix above. Set
+`stage: pre_merge` only when the requirement is explicitly due before merge,
+or `stage: post_deploy` for validation due after deployment. The binder keeps it in `body` without a fake `path:line`. Recheck required evidence on each head.
 
 `instances` is optional. When the same defect appears in more than one place
 (the same unchecked null, the same missing guard on sibling handlers), file
@@ -277,11 +377,13 @@ Cut rules, biased toward refutation:
 - only facts that genuinely cannot be checked from this repo, its linked
   counterparts or CI (an unavailable provider response, production data) go
   to `uncertainties`
-- an uncertainty causes DEFER `reason=uncertainty` if, were it true, it would
-  be a blocker, or a major on the `correctness`, `contract` or `security`
-  axis. Uncertainty about a nit disappears
+- an uncertainty never DEFERs and never blocks. If, were it true, it would be
+  a blocker or a `correctness`/`contract`/`security` major, state it under
+  Not verified as a fact (what was not read, what to expect). If the diff can
+  guard against it, that missing guard is the finding instead. Uncertainty
+  about a nit disappears
 - a claim about pre-existing code the diff neither changed nor broke sets
-  `pre_existing: true`; that is the only way a blocker or major leaves the
+  `pre_existing: true`; that is the only way a blocker, major or medium leaves the
   ledger without a placement
 
 Write the survivors to `$BULMA_ROOT/.bulma-code-review/findings.json`. Then:
@@ -294,15 +396,16 @@ python3 scripts/bind-findings.py \
 ```
 
 `scripts/` sits next to this skill's `SKILL.md`. It prints
-`{kept, body, dropped}` and exits 3 when a blocker or major sits in `body`, or
+`{kept, body, dropped}` and exits 3 when a blocker, major or medium sits in `body`, or
 in `dropped` without `pre_existing: true`. Save the output as
 `$BULMA_ROOT/.bulma-code-review/bound.json`; [publish.md](publish.md) passes it
 to `gate.py` as the ledger.
 
 `kept` become inline comments. `body` findings are introduced by this PR and
 surface elsewhere; publish them in the body with their `path:line` and the
-causal changed hunk. A blocker or major in `dropped` that is not pre-existing
+causal changed hunk. A blocker, major or medium in `dropped` that is not pre-existing
 needs its anchor or `cause_path` fixed and a re-run, never a silent drop.
+Acceptance mediums use their criterion/source body placement instead.
 Count actual drops for chat. A placement miss must never erase a
 Critical/High and turn REQUEST_CHANGES into APPROVE.
 

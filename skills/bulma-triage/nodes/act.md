@@ -10,6 +10,8 @@
 - `EXISTING_BUG` → cite the open issue. No new ticket.
 - `NOT_A_BUG` / `BLOCKED` → no ticket.
 
-Always write `TRIAGE_RESULT` (rollup + per-finding table) and **pop**.
+Write `TRIAGE_RESULT` (rollup + per-finding table) and **pop**. For a
+QA handoff, echo the original `job_id` and `qa_attempt` and guard the
+result write and pop with that attempt.
 
 Fix payload QA will forward: [../references/DEVELOPER.md](../references/DEVELOPER.md).

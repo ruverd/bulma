@@ -2,9 +2,10 @@
 name: bulma-developer
 category: graph
 description: >
-  Deliver a ticket or goal through TDD, CI, bot review, then Bulma QA or
-  external handoff. Use for /developer, /bulma-developer, or QA_RESULT
-  FAIL+PR_BUG.
+  Graph: deliver a ticket or a local goal via grill -> spec -> tickets -> TDD
+  (bulma-feature-delivery), then MERGEABLE + bot_review + bulma-qa over the bus. Use when
+  /developer, /bulma-developer, a ticket, or a QA_RESULT FAIL+PR_BUG. ASK the
+  user only as a last resort.
 argument-hint: "<ticket | goal | PR url | resume>"
 ---
 
@@ -22,9 +23,7 @@ You are the **orchestrator**. Chat: `bulma-memory`. Apply Kevin for human-facing
 - `bulma-memory`
 - delivery voice + policy: `../bulma-feature-delivery/VOICE.md` · `../bulma-feature-delivery/DECISION_POLICY.md` · `../bulma-feature-delivery/PSTACK.md`
 
-Never merge. With `qa_provider=bulma`, stay Draft until **QA PASS**, then
-`gh pr ready`. With `qa_provider=external`, hand off after delivery gates and
-leave readiness to that provider. Ready is not merge.
+Never merge. New PRs open ready for review. CI, mergeability, bot review and QA still gate delivery.
 Worktree and branch rules: [JOBS.md](../bulma-bus/JOBS.md) §Worktree.
 
 ## Start
@@ -51,6 +50,7 @@ Parse `$ARGUMENTS` with [ARGS.md](ARGS.md) **before** anything else.
 |---|---|
 | Goal / ticket / feature / bug / chore | `deliver` = run **bulma-feature-delivery** until CI green |
 | `QA_RESULT` FAIL + `PR_BUG` | `fix` = existing PR branch only |
+| Stacked task (sub-issues, several ids, "stacked") | `stack` = one worker per child, then an umbrella worker; each PR targets the next branch ([STACKED.md](STACKED.md)) |
 
 Delivery spine (inside fd): grill → spec → tickets → implement(TDD). Bugs go through diagnose first. TDD iron law. Thermo before PR.
 
@@ -58,9 +58,7 @@ Delivery spine (inside fd): grill → spec → tickets → implement(TDD). Bugs 
 
 `CI green AND mergeability = MERGEABLE`. See [references/GATES.md](references/GATES.md).
 Then **bot_review** ([nodes/bot_review.md](nodes/bot_review.md)).
-Then resolve `qa_provider` (PRODUCT.md §5). `bulma` writes envelope
-`QA_REQUEST`; `external` hands off without touching the QA queue. See
-[references/QA_HANDOFF.md](references/QA_HANDOFF.md).
+Then envelope `QA_REQUEST`. See [references/QA_HANDOFF.md](references/QA_HANDOFF.md).
 
 ## Resume
 

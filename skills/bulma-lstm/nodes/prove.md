@@ -2,9 +2,9 @@
 
 **Verb:** prove the patch. Read-only on product code except through
 the fd reviewer/tester contracts.
-**When:** after **patch** or **ci_fix** pushed, before **reply**. GRAPH owns the edge.
+**When:** after **patch** pushed, before **reply**. GRAPH owns the edge.
 
-Skip-only runs without CI repairs never enter this node.
+Skip-only runs never enter this node.
 
 ## Mission
 
@@ -18,8 +18,7 @@ scoped to the should-fix slices, not a new design.
 Then the fd [tester.md](../../bulma-feature-delivery/nodes/tester.md)
 hard gate on the touched area.
 
-Do not implement in this node. Fail → **patch** for `fix_source=review`,
-or **ci_fix** for `fix_source=ci`.
+Do not implement in this node. Fail → **patch**.
 
 ## Spec axis
 
@@ -35,13 +34,10 @@ change, tests do not assert behavior, or a UI slice violates
 
 ## Loops
 
-For review fixes, `prove_fix_loops: 2`. Either verdict fail, or tester fail → **patch**
+`prove_fix_loops: 2`. Either verdict fail, or tester fail → **patch**
 the same slice while loops remain. Last remaining slot: **fresh**
 `bulma-fd-coder` (the previous one missed it). Exhaust → **escalate**.
 Do not **reply**. Do not dismiss `CHANGES_REQUESTED`.
-
-For `fix_source=ci`, use `ci_fix_loops` and its persisted used counter instead.
-Fail → **ci_fix** while attempts remain; exhausted → **escalate**.
 
 ## Evidence
 
@@ -55,10 +51,20 @@ before pass. UI + `risk=elevated` on a fix row: After of that route.
 spec_verdict: pending | pass | fail
 quality_verdict: pending | pass | fail
 tester: pending | pass | fail
-sha: <head>
+proof_sha: <full live PR head SHA checked by all three gates>
+code_changed: <true if feedback fixes changed the pre_patch_tree>
 ```
 
 Pass only when every fix slice has both verdicts pass and tester pass.
+Confirm the tested SHA matches the live PR head. Record `proof_sha` separately
+from mutable STATE `sha`, and compare its tree to `pre_patch_tree`.
+Record a coverage entry for each processed `CHANGES_REQUESTED` review by REST
+ID. Cite the final proof for every body finding and inline thread, or record
+the exact unresolved or unverified items. Only complete entries with a proved
+fix and no outstanding concern go into `addressed_review_ids`. A reply, a
+reaction or a resolved thread alone does not prove a finding. An explicit
+human approval request remains outstanding until the human clears it.
+
 Then **request_qa** when `signoff_required=yes`; otherwise **reply**.
 
 ## Final group proof
@@ -70,9 +76,3 @@ reuse only evidence accepted by `runtime.py check` with a complete environment
 fingerprint. Every comment must pass at the final tree, including comments whose
 group ran earlier. Failed comments return their group to patch. A new final tree
 invalidates affected proof and evidence before reply. Keep existing retry limits.
-
-CI repairs also include every acceptance in `ci_failure_path`. With no review
-fixes, that verified failure is the spec axis. With both, prove the union of
-review and CI acceptance on the final tree. Never mark synthetic CI IDs as
-processed comments. Local proof still requires **ci_watch** to observe remote
-green before completion, including after QA or replies.

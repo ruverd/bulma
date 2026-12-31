@@ -3,31 +3,40 @@
 Nothing below this line reads a diff or a product file. Workflow configuration
 is read only to establish CI execution evidence. Draft, conflict, and CI-red
 gates still post one issue comment. Pending required CI does **not** post.
-Review the pinned diff while CI runs; retain analysis before waiting ([LOOP.md](../LOOP.md)).
+Wait before fetching or inspecting the diff when GitHub confirms required CI is pending.
 
-Compute `ci_overall` from the head-bound execution evidence in
-[PREFLIGHT.md](../references/PREFLIGHT.md), not rollup conclusions alone:
-`failure` if any required check failed, else `pending` if any required check is
-pending/queued/in_progress. `success` requires actual build/test execution on
-the reviewed SHA and all required checks passing. Empty, skipped, neutral,
-stale or unverified build/test evidence → `unknown`; say "CI did not run"
-when execution is absent.
-What counts as required is in [LOOP.md](../LOOP.md) (CI workflow + GitHub-required;
-run `gate.py --ci-only` for the optional readiness rule).
+Use the head-bound preflight decision in [PREFLIGHT.md](../references/PREFLIGHT.md).
+Only GitHub's per-PR requirement on the concrete check or status establishes
+a pre-review CI failure. The publication gate also checks build/test execution
+and independent approval evidence.
+
+```bash
+python3 scripts/gate.py --ci-only --dir "$REVIEW_DIR" --head "$HEAD_SHA" --me "$ME"
+```
+
+See [LOOP.md](../LOOP.md) for pending and continuation behavior.
 
 | Condition | Action |
 |---|---|
 | `state` is CLOSED or MERGED | print state, post nothing, stop |
-| `isDraft` | DEFER, `reason=draft` |
+| `isDraft` without manual `--draft` | DEFER, `reason=draft`, before fetching the diff |
 | `mergeStateStatus` in `DIRTY`, `CONFLICTING` | DEFER, `reason=conflict` |
-| `review_context` = blocked or unknown | DEFER, `reason=review_context` or `review_context_unknown`, link concerns |
 | `ci_overall` = failure | DEFER, `reason=ci_red`, list ≤8 failing checks with log links |
-| `ci_overall` = pending | **review** pinned head now; after critic retain analysis and **wait_ci**. No PR artifact while pending. |
-| `ci_overall` = unknown | DEFER, `reason=ci_unknown` |
+| `ci_overall` = pending | **wait_ci** before opening the diff. No PR artifact while pending. |
+| `ci_overall` = unknown | **review** the pinned head. Report absent execution and evaluate publication after review |
+| `ci_overall` = unverified | **review** the pinned head. A CI-read failure, including HTTP 403, is not a deferral. A red signal without verified required-check failure also allows inspection. Never APPROVE based on unverified evidence |
+| `ci_overall` = out_of_scope | **review**, then publish like `success` ([PREFLIGHT.md](../references/PREFLIGHT.md) §CI out of scope) |
+
+After review is admitted, an open change request or blocking concern still
+requires a code pass before deciding between REQUEST_CHANGES and DEFER
+`review_pending`. Record room read errors in the private job report.
+Before posting a pre-review deferral, look up this reviewer's existing deferral
+for the same head and reason. Reuse it when the verified gate evidence matches.
 
 Every gate DEFER carries `pass=none` in its marker — **no code was reviewed**. That
 value is what stops §8.1 from later promoting unreviewed code to APPROVE.
 `wait_ci` posts nothing, so there is no marker until a later review or DEFER.
 
-`--force` skips the three CI rows only (state, draft and conflict gates never
-yield). Pending CI already permits inspection by default. `--force` does not bypass the pending publication wait.
+`--draft` permits inspection of a draft once the other gates admit it.
+`--force` permits inspection with required CI red. Neither flag bypasses
+verified required pending CI or merge conflicts.

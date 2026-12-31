@@ -1,0 +1,17 @@
+{
+  "skill": "bulma-memory",
+  "positive": [
+    {
+      "prompt": "Remember that chat language is Portuguese"
+    },
+    {
+      "prompt": "Set the default reviewers for this repo"
+    }
+  ],
+  "negative": [
+    {
+      "prompt": "Write a PRD from this chat",
+      "owner": "to-prd"
+    }
+  ]
+}

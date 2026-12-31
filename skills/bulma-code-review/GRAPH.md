@@ -3,12 +3,15 @@
 ```
 start (PR url / number / branch)
   → resolve           # SKILL §1–§2
+  → wait_ci?          # required CI pending, diff untouched
   → review            # patches, spec, axes, bind
   → critic            # no-op when risk=low
   → wait_ci?          # retained analysis, CI pending, no PR artifact
   → publish
-  → defer             # CI red / unknown / draft / conflict — issue comment
+  → defer             # verified required CI failure / draft / conflict — issue comment
 ```
+
+`unverified` (CI could not be read) reviews and publishes. It does not defer.
 
 ## Edges
 
@@ -16,27 +19,31 @@ start (PR url / number / branch)
 |---|---|---|
 | start | always | **resolve** |
 | resolve | CLOSED or MERGED | **stop** |
-| resolve | draft or conflict | **defer** |
-| resolve | room blocked or unknown | **defer** |
-| resolve | `ci_overall` pending | **review** |
-| resolve | `ci_overall` failure or unknown | **defer** |
+| resolve | draft without manual `--draft`, or conflict | **defer** |
+| resolve | `ci_overall` pending | **wait_ci** before reading the diff |
+| resolve | `ci_overall` failure | **defer** |
+| resolve | `ci_overall` unknown | **review** |
+| resolve | `ci_overall` unverified | **review** (CI cell `not verified (tooling)`; never defer solely for a CI-read failure) |
 | resolve | `ci_overall` success | **review** |
-| wait_ci | still pending | **stop** (loop wakes in 5m) |
+| resolve | `ci_overall` out_of_scope | **review** (publishes like success) |
+| wait_ci | required CI still pending | **stop** before fetching the diff (loop wakes in 5m) |
+| wait_ci | review admitted and no reusable analysis | **review** |
 | wait_ci | success and retained analysis valid | **publish** (verdict and fresh gates) |
-| wait_ci | head/base/context changed | **review** |
-| wait_ci | failure or unknown | **defer** |
+| wait_ci | failure | **defer** |
 | wait_ci | CLOSED or MERGED | delete loop, **stop** |
 | review | always | **critic** |
 | critic | CI pending | **wait_ci** (retain analysis) |
 | critic | otherwise | **publish** |
 | publish | head or base changed | **review** (fresh diff, repeat preflight) |
-| publish | approval gate blocked or unknown (`gate.py` exit 1) | **defer** |
-| publish | `gate.py` exit 3 (only bot approvals on head) | **publish** as COMMENT |
+| publish | approval gate blocked (`gate.py` exit 1) | **defer** only for a real gate; do not dismiss my approval |
+| publish | `gate.py` exit 4 (open change request or blocking concern) | **defer** `review_pending` |
+| publish | `gate.py` exit 5 (CI or evidence unreadable) | **defer** `ci_unknown` |
 | publish | posted | delete loop, **stop** |
 | defer | posted | delete loop, **stop** |
 
 `--force` skips failure/unknown inspection gates and goes to **review**.
-Pending CI always allows review but never publication.
+It does not change the draft gate. `unverified` already reviews.
+Required pending CI waits before inspection. A publication wait can retain a completed pass.
 `--dry-run` never creates a loop and never posts.
 Room evidence is loaded before pass selection. All approval gates run again
 at publish, including promotion. See [PREFLIGHT.md](references/PREFLIGHT.md).

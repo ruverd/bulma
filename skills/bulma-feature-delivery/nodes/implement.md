@@ -17,8 +17,9 @@ Return:
 ```text
 status: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED
 tdd_behaviors: N
-red: ...
-green: ...
+red: ...  # when required by TDD.md
+green: ...  # when required by TDD.md
+defensive_evidence: ...  # when selected by the playbook
 files_changed: [...]
 summary: ...
 ```

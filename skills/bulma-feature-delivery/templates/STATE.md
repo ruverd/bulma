@@ -4,6 +4,7 @@ status: init
 plan_mode: detailed
 quality_mode: deep
 validated_tree: ""
+publication_proof: ""
 spec_path: ""
 tickets_path: ""
 current_ticket: ""
@@ -23,6 +24,11 @@ assignee: ""
 reviewers: ""
 reviewers_status: ""
 work_kind: ""
+playbook: ""
+playbook_version: ""
+playbook_digest: ""
+defensive_baseline_digest: ""
+verification_recipe: ""
 path: ""
 risk: ""
 risk_reason: ""
@@ -53,7 +59,6 @@ test_cmd: ""
 lint_cmd: ""
 e2e_cmd: ""
 qa_tool: ""
-qa_provider: "bulma"
 review_fix_loops: 2
 review_fix_loops_used: 0
 test_fix_loops: 2
@@ -89,7 +94,6 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 - **tracker:** linear | github_issues | gitlab | jira | none
 - **pkg / cmds:**
 - **qa runner:** agent-browser | http | none
-- **qa provider:** bulma | external
 - **assignee / reviewers / reviewers_status:** (PRODUCT.md §6)
 - **ID / URL:**
 - **Branch:**
@@ -104,6 +108,11 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 - **risk_reason:**
 - **confidence:**
 - **reason:**
+
+## Playbook
+
+Replace this paragraph with the checklist returned by `scripts/playbook.py select`.
+Keep its identity in frontmatter. Record proof paths here only, not in a second todo.
 
 ## Fullstack (if scope=fullstack)
 
@@ -147,7 +156,9 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 
 - **plan_critic_verdict:** pending | skip | pass | revise
 - **plan_critic_mode:** main | spawn | skip
+- **second_opinion:** off | ran | failed
 - **findings:**
+- **reconcile:** contract=0 fix=0 trade-off=0 noise=0
 - **summary:**
 
 ## Decisions
@@ -174,6 +185,8 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
   - test:
   - red:
   - green:
+For defensive-remediation, record the baseline and candidate proof pointers, test
+name and seam, and receipt exit code using TDD.md.
 -->
 
 ## Context whitelist notes
@@ -186,7 +199,8 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 ## Review
 
 - **reviewer_model:** unknown
-- **reviewer_effort:** unknown
+- **reviewer_effort:** unknown <!-- internal telemetry only -->
+- **development_review:** none <!-- when configured: receipt, round_id, head, mode, executor/source, alternative_executor, reason, diversity_verified, findings, finalized verdicts -->
 - **spec_verdict:** pending | pass | fail
 - **quality_verdict:** pending | pass | fail
 - **Verdict:** pending (pass only if both pass)
@@ -197,6 +211,9 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 ## Test / hard gate
 
 - **Hard gate:** pending
+- **Floor guard:** pending | pass | fail | error
+- **Floor allowed:** (one row per ALLOWED: rule, path:line, reason)
+- **Scoped checks:** (applicable feedback results and feature coverage counts, minimum, report and receipts)
 - **Commands run:**
 - **Summary:**
 
@@ -232,11 +249,11 @@ Index: `.bulma-feature-delivery/mcp-sources.md`
 
 ## CI (delivery)
 
-- **ci.status:** pending | watching | fixing | green | escalated | skipped_no_pr
+- **ci.status:** pending | watching | fixing | green | out_of_scope | escalated | skipped_no_pr
 - **pr_url:**
 - **fix_loops_used:** 0
 - **checks_summary:**
-- **delivered:** no   # yes only if green (or explicit skipped_no_pr)
+- **delivered:** no   # yes after the applicable CI gate or explicit skipped_no_pr
 
 ## Handoff / continuity
 

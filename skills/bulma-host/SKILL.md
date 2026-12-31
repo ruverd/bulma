@@ -10,13 +10,10 @@ description: >
 
 # Host contract
 
-Graphs name **primitives**. This file maps them onto the harness in
-front of you. If a node mentions a primitive, do that mapping here.
+Graphs name **primitives**. Map them onto this harness here.
 Do not copy harness APIs into GRAPH.md.
 
-In this repo, skills live under `skills/<name>/`.
-After install they are siblings (`bulma-qa` next to `bulma-bus`
-and `kevin`).
+Skills live under `skills/<name>/`; after install they remain siblings.
 Resolve a skill **by name** via the host skill loader, or by the
 relative path in git. Never hardcode `~/.agents/skills`, `~/.grok`,
 `~/.claude`, or `~/.codex`.
@@ -31,33 +28,39 @@ relative path in git. Never hardcode `~/.agents/skills`, `~/.grok`,
 | `worktree` | Isolated checkout of the same branch | Orca when available; otherwise `git worktree add` under the memory-resolved worktree root ([JOBS.md](../bulma-bus/JOBS.md#worktree)) |
 | `schedule_wake` | Resume this graph later without blocking the turn | Ask the user to re-run the slash command when CI moves; do not `gh pr checks --watch` |
 | `cancel_wake` | Drop that scheduled resume | No-op if none exists |
+| `development_review` | One optional local alternative for the fd review node ([contract](references/DEVELOPMENT_REVIEW.md)) | One separate `session_model` reviewer; preserve findings |
+| `second_opinion` | Run one read-only prompt on another vendor's model through its CLI (§Second opinion) | `second_opinion: failed` with the reason; never a silent skip |
+| `worker_usage` | Token total the host reported for one finished worker (§worker_usage) | None: omit the count, never estimate it |
 | `session_model` | Whatever the current session already uses | Do not pin `grok-*` / `sonnet` / `opus` in graph files; `/bulma` worker tiers map in user config (§Worker tier) |
 | `session_usage` | Total tokens this run spent, as the host reports them (Claude Code: sum `usage` in the session transcript; Grok and Codex: their usage readout) | `n/a`. Never estimate |
 
+[Human-facing output through Kevin](references/HUMAN_OUTPUT.md)
 ## Review model identity
 
 For review attribution, read the executing session's model identity from host
 runtime metadata or explicit system-provided identity. Keep the reported model
 name or id, including its version. Do not infer it from the host name, a default
-in config, a requested worker tier, or a parent's model. If only a family or
-alias is exposed, keep that value without adding a version. If no identity is
-exposed, return `unknown`. This lookup does not select or change a model.
+in config, a requested worker tier, or a parent's model. If only an ambiguous family or alias is exposed, or no identity is exposed,
+record `unknown` internally and omit public attribution. Never add a version. This lookup does not select or change a model.
 
-Each review worker resolves its own model and actual reasoning effort from runtime metadata or explicit system settings; unavailable fields are `unknown`.
-Never infer effort from requested tiers, config defaults or parent settings. A critic's pair does not replace the verdict reviewer's pair.
-
-PR descriptions follow [PR run attribution](PR_ATTRIBUTION.md).
+Each review worker resolves its own model and actual effort from runtime metadata or explicit system settings, else `unknown` per field.
+Never infer effort from requested tiers, defaults or parents. Effort stays internal; public output includes known model identities only. A critic does not replace the verdict reviewer. PR creation follows [PR run attribution](PR_ATTRIBUTION.md).
 
 ## spawn_worker
 
-Pass, and nothing else:
+Pass, and nothing else, in this order:
 
-- job id
-- worktree path (or “host worktree”)
-- the **node file** as the contract
-- the ticket, finding, or PR this node is for (full text, not “read STATE”)
-- a file/path whitelist, plus 20–40 line excerpts if a snippet is required
-- “do not spawn graph types”, never merge
+1. the **node file** as the contract
+2. “do not spawn graph types”, never merge
+3. job id
+4. worktree path (or “host worktree”)
+5. the ticket, finding, or PR this node is for (full text, not “read STATE”)
+6. a file/path whitelist, plus 20–40 line excerpts if a snippet is required
+
+Fixed text first, per-unit text last. Every provider Bulma runs on caches
+the prompt prefix, so two workers of the same node share the cached part
+only up to the first byte that differs. A job id or ticket at the top
+makes every spawn a cold read of the node file.
 
 The child loads the node and any skill **that node names**.
 
@@ -86,7 +89,9 @@ Check whether failed creation left a checkout before retrying. Raw Git does not 
 ### Worker tier
 
 `session_model` is the default for every worker. Only the `/bulma`
-overlay may run a worker on another model or effort
+overlay may change worker tiers or effort. The explicit local `development_review`
+opt-in is a separate exception for the fd reviewer only; it never lowers verdict
+criteria or changes post-PR code review. Otherwise the overlay selects models
 ([../bulma/DISPATCH.md](../bulma/DISPATCH.md)); the user maps the tiers in
 `$BULMA_HOME/bulma.json`. What each host can apply per call (checked
 2026-09):
@@ -106,9 +111,29 @@ Fd **workers** (`bulma-fd-coder`, `bulma-fd-tester`, …) may be the
 child type when the host registered them. If it did not, use
 general-purpose and paste the node file into the prompt.
 
+## worker_usage
+
+The token total for one finished worker, read from what the host returned
+for it. `/bulma` passes it to `dispatch result --tokens`
+([../bulma/DISPATCH.md](../bulma/DISPATCH.md)) so cost per tier is measured,
+not guessed. Add the totals of every round of the same unit.
+
+| Host | Where the total is |
+|---|---|
+| Claude Code | the `Agent` / `Task` result's usage block, `total_tokens` |
+| Codex | the child agent's final status, if it carries a token count |
+| Cursor | the `Task` result, if it carries a token count |
+| Grok | the `spawn_subagent` result, if it carries a token count |
+| headless CLI worker (Orca, fullstack) | the CLI's JSON usage event: `codex exec --json`, `grok --output-format json`, `claude -p --output-format json` |
+
+If the host shows no number, omit `--tokens`. Do not count characters, do
+not derive tokens from duration, and do not report the parent session's
+usage for a worker. A missing count is honest; a guessed one corrupts the
+tier comparison.
+
 ## schedule_wake
 
-Used by `bulma-goal`, `bulma-code-review` wait_ci and `bulma-lstm` ci_watch. Interval 5m.
+Used by `bulma-goal` and `bulma-code-review` wait_ci. Interval 5m.
 One wake per PR. Store the host's id in STATE as `loop_id`.
 
 | Host | Call |
@@ -120,6 +145,11 @@ One wake per PR. Store the host's id in STATE as `loop_id`.
 
 The wake prompt is in the skill's `LOOP.md`. It must `load_skill` by
 **name**, not by an absolute home path.
+
+## Second opinion
+
+One read-only critic on another vendor's model, through its CLI. Opt-in via
+memory `second_opinion:`. Calls and rules: [SECOND_OPINION.md](references/SECOND_OPINION.md).
 
 ## Optional MCP
 
@@ -133,12 +163,13 @@ every row degrades to the fallback rather than blocking.
 | `tracker_fetch_issue` | Linear: `mcp__linear-server__get_issue` | The PR body and title alone. Never invent AC |
 | `tracker_save_issue` | Linear: `mcp__linear-server__save_issue` | `gh issue create` / `glab issue create` ([BLOCKERS.md](../bulma-feature-delivery/BLOCKERS.md)) |
 | `tracker_save_comment` | Linear: `mcp__linear-server__save_comment` | Comment on the PR instead |
-| `code_context` | Trail Code adapter first; CodeGraph / TokenSave next (see Code context below) | Targeted symbol search and source reads, same result cap |
+| `code_graph_explore` | `mcp__codegraph__codegraph_explore` or TokenSave `tokensave_context` (search the tool list) | `Grep` the symbol name, same result cap |
 
-Graphs request `code_context` without choosing a provider. The host resolves
-it using the order below. `code_graph_explore` remains a compatibility alias
-for the same capability. Query an available map before a Grep/Read loop.
-Do not spawn an extra explorer worker.
+When the git toplevel has `.codegraph/` or `.tokensave/`, this
+capability is **required** for discovery. Query the graph before a
+Grep/Read loop. Do not spawn an extra explorer worker. Grep/Read of
+whole files is the fallback when the index is missing or the query
+misses.
 
 Tools may be **deferred**: absent from the initial function list until a tool
 search selects them. Try the search before concluding a capability is missing.
@@ -184,44 +215,25 @@ plus the **current repo** (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING`)
 plus `bulma-memory` (confirmed reviewers, chat language).
 Do not bake a company's GitHub handles or repo names into a graph node.
 
-## Code context
+## Trail Code context
 
 Trail Code (`@trailhq/trail-code`, formerly graft) provides code maps and team
 memory. It is distinct from the log-capture tool also named Trail. Never infer
 capabilities from the binary name. Use the CLI's help or exposed MCP schema.
 
-Resolve `code_context` for the current worktree in this order, unless explicit
-user or repository instructions require another provider:
-
-1. **Trail Code** when `graft/` or `.trail/cache/` exists and its map is fresh.
-2. **CodeGraph** when `.codegraph/` exists. Discover
-   `mcp__codegraph__codegraph_explore`; use `codegraph explore` if MCP is
-   unavailable.
-3. **TokenSave** `tokensave_context` when `.tokensave/` exists.
-4. **Targeted source reads** when maps are absent, unavailable, stale, or miss
-   the relevant symbols.
-
-Stop when the query returns enough relevant source and relationships. Do not
-query every provider for the same evidence. A missing caller or relationship
-is a query miss, not proof that no dependency exists; try the next eligible
-provider or inspect the source. Keep the node's query and result caps across
-all providers.
-
-Query Trail through the bundled adapter, resolving the script relative to this
-installed skill directory:
+When `.codegraph/` exists, CodeGraph remains the first discovery source. Otherwise,
+when `graft/` or `.trail/cache/` exists, query Trail Code before a grep/read loop:
 
 ```bash
 python3 scripts/code-context.py --repo "$WORKTREE" --query "<symbols or question>" --limit 6
 ```
 
 The adapter checks freshness and returns inline source with locations. Missing,
-stale or unsupported maps return `status=fallback` and exit 3; continue with
-the next eligible provider above. Do not initialize a map automatically.
-Refresh an existing map only when authorized, with
-`trail build --no-gitignore --no-ignore "$WORKTREE"`.
+stale or unsupported maps return `status=fallback` and exit 3; use targeted source
+reads instead. Do not initialize a map automatically. Refresh an existing map
+only when authorized, with `trail build --no-gitignore --no-ignore "$WORKTREE"`.
 Do not run paid/deep build, `--name` analysis, team-memory writes or upgrades as
-part of ordinary discovery. Every provider must use the current worktree and
-revision; never substitute a main-clone map for a task worktree.
+part of ordinary discovery. Worktree maps must describe that worktree's revision.
 
 For impact analysis on a fresh map, `trail blast --base "$BASE" --format json
 --no-refresh "$WORKTREE"` supplies dependent symbols. It supports the bundled
@@ -231,8 +243,8 @@ or gate correctness by themselves. No automatic note publication.
 
 ## Runtime evidence
 
-Tester and diagnose nodes use [PERFORMANCE.md](../bulma-bus/PERFORMANCE.md).
-Trail is optional. Pass only session IDs, evidence paths and relevant error
-excerpts to workers. Host token usage is optional metadata; never invent it.
+Tester and diagnose use [PERFORMANCE.md](../bulma-bus/PERFORMANCE.md).
+Project recipes use [VERIFICATION.md](VERIFICATION.md), loaded only when needed.
+Pass session IDs, evidence paths and relevant errors. Never invent token usage.
 Load only the current node contract and its required references. Cache static
 contracts within a session; reload when their file content changes.

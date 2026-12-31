@@ -38,7 +38,7 @@ Details: [REQUIREMENTS.md](REQUIREMENTS.md).
 1. Load `bulma-memory`. Resolve `$BULMA_ROOT`. Init `.bulma-core/STATE.md`
    from [templates/STATE.md](templates/STATE.md) unless one is live.
 2. Parse args with [ARGS.md](ARGS.md) **before** any Jev call. Local verbs
-   (`power`, `tune`, `model`, `report`, `status`, `doctor`, `watch`,
+   (`power`, `tune`, `model`, `timeout`, `report`, `status`, `doctor`, `watch`,
    `lookback`) run and stop.
 3. Walk [GRAPH.md](GRAPH.md): **admit → inventory → route → overlay → done**.
 
@@ -111,3 +111,31 @@ One `J:` line per hook while the overlay runs, for example
 - Write outside `$BULMA_ROOT/.bulma-core/`, `$BULMA_HOME/bulma.json`, and
   `$BULMA_HOME/bulma-watch.json`.
 - Print `TYPESAFE_API_KEY`.
+
+## Bulma Answer
+
+Hosts receiving an open-ended thread can call [answer.py](scripts/answer.py) before composing a reply. Pass ordered turns with verified speaker IDs, thread membership and attachment evidence, a structured model adapter, verified identity mappings and read-only source adapters. The model selects evidence and can request additional reads after seeing results. Work decisions retain independent feedback and review actions for each verified PR. The host rechecks identity, commit and workflow gates before execution and gives Kevin the decision and actual receipts for wording.
+
+For `answer` in chat, inspect the supplied thread and attachments, consult project code for application questions and the owning review policy for gate questions. Reassess the evidence and verify findings at the relevant revision. For work, invoke [reviewer](../bulma-reviewer/SKILL.md) or [feedback](../bulma-lstm/SKILL.md) for the authorized targets, preserving both when applicable. Return actual receipts or a specific outstanding dependency. Ask Kevin to phrase that result.
+
+For a subprocess host, run `python3 scripts/bulma.py answer`. Its JSON-lines session starts with `messages`, `repositories` and verified `identities`. Each turn supplies `ts` (an opaque event ID), `user`, `role`, `in_thread`, `text`, optional extracted `references` and attachment evidence in `files`. For each `{"call": ..., "args": [...]}`, reply with `{"result": ...}` or `{"error": "..."}`. The host supplies structured inference, author lookup, evidence reads and transactional dispatch. The final envelope contains `intent`, factual `content` (dispatch receipts for work), and `jobs`. Delivery belongs to the host. An in-process host may reuse the same investigation function and commit dispatch with its inbox transaction.
+
+A host can opt a channel into team participation with `participation: {"audience": "team_open", "assistant": {"id": "...", "names": [...]}, "owner": {"id": "...", "names": [...]}}`. Supply the complete current post and relevant thread turns with their original mentions. Answer interprets audience across the post, contributes to open conversations, and scopes requested actions and prerequisites to each PR. Pending work yields reply facts or `waiting` facts alongside independent dispatchable work. Hosts carry those facts into the reply. A prerequisite alone never grants future dispatch authority.
+
+Include `thread_ts` to identify the thread root even for background turns with `in_thread: false`. Those turns supply context for the current message. A host may mark same-author link bullets that continue the current request with `request_continuation: true`, after verifying their association with the request.
+
+For visual evidence, advertise `attachment_images: true` and include opaque `image_id` values in `files`. Answer requests up to four images via `read_images(policy, schema, data)`, prioritizing the current message, its thread, and relevant recent background. The host binds the requested IDs to temporary image bytes, invokes its multimodal provider with the supplied policy, and returns a map from ID to `{"status": "vision" | "OCR", "text": "..."}`. Omit unreadable entries. Never send attachment credentials, authenticated URLs or local paths as model text. When the provider cannot read an image, mark extracted text as `OCR`. Raw images do not enter dispatch records.
+
+For that audience, the host's `linked_review_organizations` may authorize review of explicitly referenced GitHub PRs across named organizations. These PRs require a reference from the requesting author in the same request. The profile's optional `linked_review_organizations` can narrow this capability, and its `actions` still applies. The organization scope grants no author-wide lookup, code search, or feedback workflow access. The host still verifies GitHub access and the checkout before execution.
+
+To enable authenticated direct requests, provide `direct_request` with the current `ts`, verified `user`, their authored `utterance`, and authorized `capabilities` chosen from `investigate`, `qa`, `review` and `address_feedback`. Hosts verify the author and destination using their own transport. Exclude quotes and code from `utterance`. A normalized `addresses` array can bind rendered text to a participant as `{"user": "...", "text": "..."}`. Answer matches that text or an unambiguous vocative in the current utterance. An optional `direct_only` limits participation to direct address. Earlier turns provide context and evidence.
+
+Bind `read_investigation` to allowlisted read-only product evidence with the same arguments as `read`. It grants no command execution, environment access or mutation. Filter sensitive content before inference or composition and check the final text before delivery. Deletion, changes to the assistant or its rules, unsafe operations and disclosure requests return policy replies. The existing PR workflows keep their explicit requester, target and evidence requirements.
+
+Hosts may advertise `qa_targets` with safe target IDs, environment labels and approved surface and control IDs. Answer derives a reproduction plan from the conversation for these targets. Bind `run_qa(event, target, pr, plan)` to the direct [Bulma QA reproduction executor](../bulma-qa/references/THREAD_REPRO.md). For existing fixed cases, advertise `steps` instead of `surfaces` and use the three-argument call. The host rechecks the approved scope and delivers approved artifacts. QA returns evidence or a blocker in a reply.
+
+Compose a human-facing result with [the host's Kevin binding](../bulma-host/references/HUMAN_OUTPUT.md) once the verified facts are available.
+
+Answer reads its own local memory at `$BULMA_HOME/answer/memory.json` (default `~/.bulma/answer/memory.json`). A host may explicitly select another profile with `--memory PATH`. Configure `guidance` for workflow preferences, `repositories` to narrow host-authorized repositories, and `actions` to enable any subset of `review` and `address_feedback`. For advisory-only use, set `actions` to `[]`. Missing fields use host capabilities. Profiles are independent. They never add permissions, override current instructions or change Kevin's voice. In chat, apply this profile specifically for Answer before selecting workflows.
+
+Hosts can advertise other PR workflows in the opening `workflows` array. Answer intersects these with profile actions and returns enabled names in each target’s `workflows` field. The dispatch adapter validates each capability and returns its own receipt.

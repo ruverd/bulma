@@ -6,6 +6,78 @@ Notable changes per release. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Review treats verified missing mandatory acceptance evidence as medium and
+  REQUEST_CHANGES, even with green CI. Optional evidence remains a nonblocking
+  nit. Mediums survive body placement, batch merging, carry-forward and the
+  approval gate; required mutation-red results no longer become a clean
+  pending-review verdict.
+
+- `bulma-code-review` publishes only APPROVE, REQUEST_CHANGES or DEFER. A
+  `COMMENT` review ("Reviewed, no blockers") is no longer a verdict and
+  `gate.py` rejects it. A change request someone dismissed is closed and no
+  longer blocks APPROVE. DEFER covers CI red, pending or unreadable, draft,
+  merge conflict, and another reviewer's open change request or unresolved
+  thread (`review_pending`). Another bot's approval no longer turns an APPROVE
+  into a COMMENT. Incomplete coverage, a failed critic or an unstable head
+  post nothing that run. Supersedes the COMMENT routing below.
+
+- `bulma-code-review` DEFERs only on CI red or unknown, draft, or conflict.
+  An open change request from another reviewer, unreadable CI, incomplete
+  coverage, a failed critic or a moved head now post a COMMENT review after
+  reading the diff. Facts outside the repo go under `Not verified` and never
+  change the verdict. APPROVE is allowed when only nits remain. Reviews never
+  say "needs a human" or ask for owner sign-off. `Human focus` is now
+  `Review focus`.
+
+### Added
+
+- `bulma-code-review` batches very large PRs (more than 50 changed files,
+  more than 5000 changed lines, or a diff GitHub refuses with HTTP 406). Each
+  batch of up to 15 files gets the deep caps, and `scripts/batch-plan.py`
+  merges coverage and findings into one review artifact. Smaller PRs keep the
+  single-pass flow. `snapshot.py collect --checkout` builds the full diff from
+  a local `git diff base...head` when the API refuses it.
+
+- Opt-in process assessments, accepted-outcome reporting and matched comparisons,
+  plus repository snapshot replay with durable evidence and quota/timeout stops.
+  Model-only judgments never promote recurring-failure candidates.
+
+- Stacked tasks in `bulma-developer` (`mode: stack`). A parent issue with
+  sub-issues, several tracker ids, or an explicit stacked request fans out to
+  one worker per child. Each worker runs `bulma-feature-delivery` end-to-end in
+  its own worktree and opens a draft PR with base `main`. The main thread
+  only orchestrates. It polls CI on every child PR, sends a fresh fix worker
+  for any red check, and finishes the parent only when every child is done.
+- Task playbooks select a versioned proof contract alongside existing routing.
+  Investigation stays read-only; refactoring requires baseline/output equivalence;
+  performance requires comparable measured work. Feature, bug, maintenance and
+  skill changes reuse the existing graph and keep one proof checklist in STATE.
+- Refactoring output comparisons verify two separate successful captures, the
+  current candidate tree, command, environment and log integrity. Required proof
+  cannot skip. Old receipts without a log hash require recapture.
+- Six opt-in agent behavior cases cover investigation, resume, external QA,
+  refactoring, performance and product intent. Deterministic proof tests run in CI.
+- Project verification recipe authoring and upkeep live in bulma-host, with a
+  template and an executed recipe for this repository. Ordinary delivery reuses
+  an existing recipe without duplicating external QA.
+
+### Changed
+
+- Code review no longer posts a Deferred comment when CI checks cannot be read,
+  when another reviewer's change request is open, or to ask for a sign-off.
+  Those passes review the diff. A clean open change request becomes a comment
+  that the other review is pending. Unreadable CI is a normal verdict whose CI
+  cell says it was not verified. The sensitive-path list stays in the job
+  report. The bot dismisses its own approval only when a new head gets a
+  request for changes on a code defect.
+
+- Repeated fixes sharing a premise require a discriminating observation before
+  another attempt. Pause preserves owned work and task proof; status surfaces
+  actionable user decisions. Large runs pilot one unit before scaling, and
+  learning proposals identify executable enforcement and its failure proof.
+
 ### Breaking
 
 - The project is Bulma. Every skill, agent, command, CLI, env var, state
@@ -110,6 +182,24 @@ Notable changes per release. Format follows
 
 ### Added
 
+- Skill evals. `evals/routing/*.json` holds prompts each skill must and must
+  not take; `tests/lib/check_routing.py` scores them against every description
+  in CI (no model) and fails on missing vocabulary, an over-broad description,
+  or two near-duplicate descriptions. `evals/plugin/` holds `claude plugin eval`
+  cases that check the real router fires a skill and what the reply does.
+  See `evals/README.md`.
+- Floor guard. `bulma-feature-delivery/scripts/floor-guard.py` reads the diff
+  from the merge base and fails when a change lowers the bar: a new
+  suppression, a skipped or focused test, a deleted test file, assertions
+  removed from a kept test, an empty catch, a stub, a silenced CI step, a
+  lowered coverage threshold. The fd tester runs it first, and
+  `bulma-code-review` runs it in the review checkout. Exit 2 (could not run)
+  never counts as a pass.
+- fd `plan_critic` gets the plan and its contract, never the conclusion, and
+  sorts every row as contract, fix, trade-off, or noise after re-reading the
+  text. On `risk=elevated` an opt-in `second_opinion: codex | gemini | claude`
+  in memory runs one more critic on another vendor's model, read-only, prompt
+  on stdin, through the new `bulma-host` `second_opinion` primitive.
 - `/bulma` hook `dispatch.tier`: Jev picks `light | standard | heavy` for
   each coder worker (every TICKETS.md slice, CI fix, lstm patch) so simple
   units can run on a cheaper model. Code clamps it: gates always run on the
@@ -165,6 +255,10 @@ Notable changes per release. Format follows
 
 ### Fixed
 
+- `.claude-plugin/plugin.json` lists each agent file. Claude Code rejected the
+  `./agents/` directory form (`agents: Invalid string: must end with ".md"`),
+  so `claude plugin validate` failed. `tests/repo.sh` now checks that list
+  against `agents/`.
 - `bulma-code-review` approval holes from the reviewer audit:
   - `scripts/gate.py` runs in front of every review POST
     (`gate.py && gh api .../reviews`). It blocks APPROVE on another reviewer's

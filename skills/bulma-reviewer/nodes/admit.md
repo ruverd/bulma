@@ -12,9 +12,12 @@ Load `bulma-memory` (read both files). Chat follows that skill.
    `.bulma-reviewer/STATE.md`, then **resolve**.
 4. Busy main, **or** 2+ PRs in this call → one worker +
    worktree **per PR**. Orchestrator does not review diffs.
-   Each worker runs `bulma-code-review` for that PR only.
+   Each worker runs `bulma-code-review` for that PR only, forwarding explicit
+   caller flags, including manual `--draft`. A review request from the queue
+   supplies no implicit draft opt-in.
    No `bulma_reviewer` spawn. No browser QA.
 
 Worker writes `jobs/<id>/RESULT.md`. After it exits, aggregate in chat and
 apply [review cleanup](../../bulma-bus/JOBS.md#review-cleanup) for each
 successfully published verdict.
+Keep any pending-CI receipt private and exclude it from the chat aggregate.

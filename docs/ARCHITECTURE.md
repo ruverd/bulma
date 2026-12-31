@@ -50,8 +50,7 @@ deliver      fix
         │
     bot_review         skip if no bot; else wait / lstm
         │
-   request_qa  ──bulma──►  /bulma-qa
-        └────external──►  handoff
+   request_qa  ──bus──►  /bulma-qa
         │
    apply_qa
         │
@@ -72,7 +71,7 @@ code. `bulma-fd-coder` does, one ticket at a time.
 
 ```
 PR from args or QA_REQUEST
-  → admit          external provider: stop; else one slot/enqueue
+  → admit          one slot; else enqueue
   → plan           happy + user-break from the diff, before any click
   → execute        agent-browser or HTTP; record evidence
   → triage?        product suspicion → bus → /bulma-triage
@@ -111,7 +110,7 @@ Never opens a new PR. Draft stays draft.
 
 ## Goal loop
 
-`/bulma-goal` uses `schedule_wake` (`bulma-host`) until the draft PR is
+`/bulma-goal` uses `schedule_wake` (`bulma-host`) until the PR is
 CI-green, MERGEABLE, and has a QA comment with evidence on the head
 SHA. CI is often longer than a tool timeout, so the loop polls
 instead of `gh pr checks --watch`.
@@ -128,7 +127,6 @@ loop caps; bulma never appears on `STACK.md`. Every Jev answer is logged to
 
 ## Invariants
 
-- Never merge. Internal provider marks ready only after QA PASS; external
-  provider owns readiness after handoff.
+- Never merge. New PRs open ready for review. Developer still requires CI, mergeability, bot review and QA.
 - Chat follows `bulma-memory` (default English). Forge text stays English. Apply Kevin for human-facing communication.
 - ASK the user only as a last resort.

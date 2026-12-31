@@ -47,8 +47,8 @@ Do NOT read all of SPEC/TICKETS if the ticket text is already in the prompt
 - Reviewer: path to `git diff` + files_touched + done criteria. Not the diff inline.
 - One ticket per subagent. Do not "resume" with a monster transcript.
 - Do not load `how` in the coder ([PSTACK.md](PSTACK.md)).
-- Discovery: request host `code_context` for symbols, callers and dependencies.
-  [bulma-host](../bulma-host/SKILL.md) owns provider selection and fallbacks.
+- Discovery: host `code_graph_explore` when `.codegraph/` or `.tokensave/` exists.
+  Otherwise use the host Trail Code adapter when an existing fresh map is available.
   No extra explorer worker.
 
 ### quality / CI
@@ -81,7 +81,7 @@ No preamble "I will now…".
 1. **Do not** re-run MCP if `mcp_gate: passed` and context files exist (resume), unless [HANDOFF.md](HANDOFF.md) invariants drifted.
 2. **Do not** re-triage if path/scope/risk is already in STATE (unless the goal changed or invariants drifted).
 3. Before a limit handoff: **stop expanding scope**; close the current phase + write HANDOFF.
-4. Prefer host `code_context` over `read` of 1k+ line files; use targeted reads when maps cannot answer.
+4. Prefer host `code_graph_explore` (required when an index exists) over `read` of 1k+ line files.
 
 ## Do not cut
 

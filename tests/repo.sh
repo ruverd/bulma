@@ -53,9 +53,20 @@ check graphs python3 "$LIB/check_graphs.py" "$ROOT"
 check leaks python3 "$LIB/check_leaks.py" "$ROOT"
 check branch-name python3 "$LIB/check_branch_name.py" "$ROOT"
 check legacy-name python3 "$LIB/check_legacy_name.py" "$ROOT"
+check legacy-name-fixtures env PYTHONDONTWRITEBYTECODE=1 python3 "$LIB/test_legacy_name.py"
 
 check trail-adapter env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_trail_adapter.py"
+check development-review env PYTHONDONTWRITEBYTECODE=1 python3 "$LIB/test_development_review.py"
+check model-attribution env PYTHONDONTWRITEBYTECODE=1 python3 "$LIB/test_model_attribution.py"
 check runtime-evidence env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_runtime.py"
+check tester-checks env PYTHONDONTWRITEBYTECODE=1 python3 "$LIB/test_tester_checks.py"
+check process-feedback env PYTHONDONTWRITEBYTECODE=1 python3 "$LIB/test_process_feedback.py"
+check task-playbooks env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_playbooks.py"
+check floor-guard env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_floor_guard.py"
+check routing env PYTHONPATH="$LIB" python3 "$LIB/check_routing.py" "$ROOT"
+check factory-verifiers env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_factory_eval.py"
+check improvement-loop env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_improvement.py"
+check routing-checker env PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/tests/lib/test_routing.py"
 
 if [[ "$FAILED" -ne 0 ]]; then
   echo "repo checks failed" >&2

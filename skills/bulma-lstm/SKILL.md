@@ -4,7 +4,7 @@ category: graph
 description: >
   Graph: author-side of review. Ingest a PR, review, inline thread, or
   issue-comment URL, verify with receiving-code-review, patch should-fix on the
-  same branch, reply on every comment, and fix/watch CI until green. Use when /lstm, /bulma-lstm,
+  same branch, and reply on every comment. Use when /lstm, /bulma-lstm,
   CHANGES_REQUESTED, or LSTM_REQUEST.
 argument-hint: "<PR | review | comment URL> [--force]"
 ---
@@ -13,14 +13,8 @@ argument-hint: "<PR | review | comment URL> [--force]"
 
 Looks shit to me. Orchestrator for **incoming** review, not `/bulma-reviewer`.
 
-Never merge. Same PR. Same branch. Draft stays draft. No new PR.
-
-CI repair and monitoring are always included, even without an explicit CI
-request, new comments or review fixes. After review handling, run
-[ci_watch.md](nodes/ci_watch.md). Pending is not done. Failed checks trigger
-[ci_fix.md](nodes/ci_fix.md), proof and another CI pass. Completion requires
-all checks green on the current PR head; external blockers or exhausted retries
-are explicit escalations. `--force` cannot bypass this gate.
+Never merge. Same PR. Same branch. No new PR. Only the proved review
+completion in [reply.md](nodes/reply.md) can mark a draft ready.
 
 **REQUIRED:** [GRAPH.md](GRAPH.md) · [ARGS.md](ARGS.md) ·
 [STATE.schema.md](STATE.schema.md) ·
@@ -52,7 +46,9 @@ Reply is not optional. Every analyzed comment gets 👍 and a thread
 reply. After proven code changes, post a summary, resolve fixed conversations,
 dismiss fully addressed CHANGES_REQUESTED reviews with evidence, and re-request
 original reviewers unless their latest decisive status or the PR is APPROVED.
-Skip-only runs reply and summarize without dismissing or re-requesting.
+Mark an open draft ready and clear a verified Charlie release blocker only
+after all review feedback, sign-offs, release blockers and applicable gates
+are cleared at the proved head. Skip-only runs reply and summarize.
 See [reply.md](nodes/reply.md). Then [learn.md](nodes/learn.md) records verified
 causes, scoped prevention for coder/reviewer/QA and eligible improvement task
 drafts. LSTM invocation alone does not prove a miss. Issue publication follows

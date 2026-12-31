@@ -9,9 +9,12 @@ Never merges. Not the fd worker `bulma-fd-reviewer`.
 Engine preflight reads review discussions and AI QA, rechecks the live head
 before publication, proves CI ran on that commit, and checks caller contracts
 outside the diff. Open concerns or our own Critical/High block approval.
-A thread whose author approved this head does not. Sensitive paths are named
-in the review and do not defer it. Another review is never dismissed.
+A thread whose author approved this head does not. Sensitive paths stay in
+the job report and do not defer the review. Another reviewer's open change
+request is still reviewed. Another review is never dismissed. Our own approval
+is dismissed only when a new head gets a request for changes on the code.
 On Codex, invoke `$bulma-reviewer` or select it through `/skills`.
+Cursor and Claude invoke `/bulma-reviewer`.
 
 Review preserves existing worktrees and staged changes. Local checks run in an
 isolated checkout after inspecting changed scripts. Regression evidence names
@@ -33,8 +36,11 @@ Skill: [`../../skills/bulma-reviewer`](../../skills/bulma-reviewer).
 - `/reviewer` on the current branch’s PR
 - Envelope: `REVIEW_REQUEST`
 
-`--force` reviews while CI is red. Pending required CI permits pinned code review, then retains analysis and waits
-without posting. A CI completion event resumes when supported; otherwise a 5m wake.
+`--force` reviews while required CI is red. Pending required CI waits silently
+before diff collection and rechecks through the host wake or queue retry every
+five minutes.
+Use `--draft` to manually inspect a draft. Required CI and publication gates
+still apply.
 
 ## Graph
 
@@ -43,13 +49,18 @@ args or REVIEW_REQUEST
   → admit           idle → main; busy or 2+ PRs → worker+worktree
   → resolve
   → code_review     /bulma-code-review (spec-first, bind, high-risk critic)
-  → wait_ci?        retain analysis while CI runs, refresh gates before publishing
+  → wait_ci?        required CI pending before review, or CI pending at publication
   → diagnose        classify failures + mergeable
   → report          REVIEW_RESULT + pop if stacked
 ```
 
 Draft, conflict, and CI-red **DEFER** are expected. That is a gate,
-not a failed run.
+not a failed run. The draft gate is unchanged. CI is read with
+`gh run list -R <repo> --commit <head>` and `gh run view <id> -R <repo> --json jobs`
+(`--log-failed` when a failed run needs its log), then cross-checked with
+GraphQL `statusCheckRollup { state }` on the head commit. A 403 from the
+Checks API is not a deferral: the review continues and the report marks CI
+`unverified`.
 
 ## What the main thread does
 
