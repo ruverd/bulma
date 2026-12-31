@@ -12,7 +12,7 @@ start (ARGS.md: URL | resume | LSTM_REQUEST)
   → patch            # bulma-fd-coder + TDD, same branch
   → prove            # spec_verdict + quality_verdict + tester
   → request_qa?      # human sign-off requested, including evidence-only runs
-  → reply            # 👍 + Kevin-composed reply on every comment, resolve fixed threads, dismiss proved change requests; re-request non-approved reviewers after changes
+  → reply            # 👍 + Kevin-composed reply on every comment, resolve fixed threads, reconcile proved dismissals and gated readiness, re-request eligible reviewers
   → learn            # verified cause → scoped prevention / eligible task draft
   → report
 ```
@@ -45,10 +45,11 @@ start (ARGS.md: URL | resume | LSTM_REQUEST)
 | request_qa | admitted or queued | bus switch to **qa**; wait for matching `QA_RESULT` |
 | request_qa | fresh complete visual QA PASS | **reply**, human approval still pending |
 | request_qa | FAIL with triaged PR_BUG and loops left | **verify** then **patch**, **prove**, QA again |
-| request_qa | BLOCKED / PENDING_TRIAGE / incomplete evidence / provider external / stack refused | report blocker, keep sign-off pending; **escalate** when no independent work remains |
+| request_qa | BLOCKED / PENDING_TRIAGE / incomplete evidence / provider external / stack refused | **reply** for independent work, keep sign-off pending and report blocker |
 | prove | either fail + loops left | **patch** |
 | prove | either fail + loops exhausted | **escalate** |
-| reply | proof head drifted | **verify** and renew proof before review mutations |
+| reply | proof head or audited feedback changed | **verify** and renew affected proof before review mutations |
+| reply | readiness otherwise clear, applicable CI still running | **reply** after bounded CI polling on the same head |
 | reply | applicable actions confirmed or recorded as pending | **learn** |
 | learn | assessed or feedback pending | **report** |
 | report | stacked | `LSTM_RESULT` + pop |
@@ -70,7 +71,7 @@ Failures: [references/FAILURES.md](references/FAILURES.md)
 
 ```yaml
 never_merge: true
-stay_draft: if_already_draft
+draft_to_ready: only_after_proved_review_completion
 new_pr: false
 same_branch: true
 always_rebase_conflicts: true
