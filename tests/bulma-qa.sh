@@ -213,6 +213,9 @@ SKILL="$ROOT/skills/bulma-qa/SKILL.md"
 GRAPH="$ROOT/skills/bulma-qa/GRAPH.md"
 PRODUCT="$ROOT/skills/bulma-feature-delivery/PRODUCT.md"
 REQ_QA="$ROOT/skills/bulma-developer/nodes/request_qa.md"
+QA_ADMIT="$ROOT/skills/bulma-qa/nodes/admit.md"
+GOAL_STEP="$ROOT/skills/bulma-goal/nodes/step.md"
+MEMORY="$ROOT/skills/bulma-memory/SKILL.md"
 README="$ROOT/README.md"
 PROOF="$ROOT/skills/bulma-qa/scripts/http-proof.sh"
 
@@ -220,6 +223,26 @@ PROOF="$ROOT/skills/bulma-qa/scripts/http-proof.sh"
 [[ -f "$GRAPH" ]] || fail "missing $GRAPH"
 [[ -f "$PRODUCT" ]] || fail "missing $PRODUCT"
 [[ -f "$REQ_QA" ]] || fail "missing $REQ_QA"
+
+# External QA ownership is repo-configured and blocks every internal entry.
+grep -F -q 'qa_provider[owner/repo]' "$PRODUCT" \
+  || fail "PRODUCT.md missing exact-repo QA provider mapping"
+grep -F -q 'qa_provider=external' "$REQ_QA" \
+  || fail "developer request_qa missing external-provider handoff"
+grep -F -q 'Do **not** write' "$REQ_QA" \
+  || fail "external provider must not write QA_REQUEST"
+grep -F -q 'stop before' "$QA_ADMIT" \
+  || fail "direct QA must stop before queue mutation for external providers"
+grep -F -q 'qa_provider=external' "$GOAL_STEP" \
+  || fail "goal loop missing external-provider handoff"
+grep -F -q 'qa_provider[owner/repo]' "$MEMORY" \
+  || fail "memory contract missing repo-scoped QA provider mapping"
+if rg -qi 'EmpathMSP|empath-ui|empath-api-v2' \
+  "$ROOT/skills/bulma-feature-delivery/PRODUCT.md" \
+  "$REQ_QA" "$QA_ADMIT" "$GOAL_STEP"; then
+  fail "QA provider policy hardcodes a company or repo"
+fi
+ok external-qa-provider-policy
 
 if grep -F -q '| plan | no surface |' "$GRAPH"; then
   fail "GRAPH.md still stops on no surface (endpoints are a plan)"

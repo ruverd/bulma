@@ -8,11 +8,19 @@
 1. Load `bulma-memory`. Resolve `$BULMA_ROOT` ([DISK.md](../../bulma-bus/DISK.md)).
 2. Write STATE from [templates/STATE.md](../templates/STATE.md). Record `goal`,
    `tracker`, `tracker_id`, and `pr_url` when the args already name a PR.
-3. Name the completion bar:
+   Resolve exact `owner/repo`, then `qa_provider` via PRODUCT.md §5.
+3. Name the completion bar. For `qa_provider=bulma`:
 
 ```text
 PR for <id> is CI-green, MERGEABLE, and has a bulma-qa
 comment on the head SHA that includes evidence.
+```
+
+For `qa_provider=external`:
+
+```text
+Draft PR for <id> is CI-green and MERGEABLE; post-delivery QA is handed to
+the configured external provider.
 ```
 
 4. If the host has a goal register (`/goal` or equivalent), record that sentence

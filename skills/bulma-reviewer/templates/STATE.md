@@ -20,3 +20,9 @@ updated_at: ""
 ---
 
 # Reviewer state
+
+## Feedback
+
+- feedback_status: pending
+- feedback_paths: []
+- feedback_tasks: []

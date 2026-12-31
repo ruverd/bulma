@@ -112,13 +112,12 @@ error in an untouched importer: record it at the file where it surfaces
 causes it. Check CI test output for failures outside `FILES.txt` too.
 
 ```
-code_graph_explore  →  "<ChangedSymbol> <OtherSymbol> callers"
+code_context  →  "<ChangedSymbol> <OtherSymbol> callers"
 ```
 
-`code_graph_explore` is an Optional MCP capability
-([bulma-host](../../bulma-host/SKILL.md)). Absent → use the host Trail Code adapter when a fresh map exists; otherwise
-`Grep` the symbol name,
-same cap. Then check (`axis: correctness`):
+Request `code_context` through [bulma-host](../../bulma-host/SKILL.md),
+which owns provider selection and source-read fallback. Keep the same cap
+across providers. Then check (`axis: correctness`):
 
 - signature, prop, return-shape or enum change that its callers do not handle
 - a public export that callers outside the diff still use, with no migration

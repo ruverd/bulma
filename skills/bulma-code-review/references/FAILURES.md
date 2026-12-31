@@ -5,7 +5,7 @@
 | `gh` unauthenticated | stop, print `gh auth status` |
 | repo or PR unresolvable | stop, never guess |
 | review call fails after the one 422 retry | print the error, post nothing else, report in chat |
-| codegraph unavailable | `Grep` fallback, note it in the chat summary |
+| code-context provider unavailable | Try the next provider through [bulma-host](../../bulma-host/SKILL.md), then targeted source reads; note degraded discovery in the chat summary |
 | Tracker MCP unavailable | continue on the PR body, note it |
 | compare endpoint 404 (force-push) | full diff, `stale_base`, stay light |
 | cannot prove a suspected bug | drop it in silence, or Not verified if outside the repo; never DEFER |

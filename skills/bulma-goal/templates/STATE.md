@@ -9,6 +9,7 @@ repo: ""
 sha: ""
 loop_id: ""
 host_goal: ""
+qa_provider: "bulma"
 updated_at: ""
 ---
 

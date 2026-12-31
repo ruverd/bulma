@@ -1,5 +1,8 @@
 # Goal completion (falsifiable)
 
+This verifier applies only to `qa_provider=bulma`. External providers use the
+green-CI + MERGEABLE handoff edge and do not enter `complete`.
+
 The goal is done only when **all** are true on the **current head SHA**:
 
 1. PR exists (`pr_url` in STATE).

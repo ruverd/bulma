@@ -6,7 +6,10 @@
 | Review stale / wrong / YAGNI | **skip** + cite (path, test, or DECIDE) |
 | Patch did not address the comment | **prove** fail → patch; do not dismiss |
 | Merge conflict | rebase, always |
-| Test / CI red after patch | fix or escalate; never `--no-verify` |
+| CI red, even before this run or without review comments | **ci_fix** automatically, then prove and re-check; no explicit request or `--force` needed |
+| CI pending / missing / unknown | **ci_watch**, persist and resume; never done |
+| CI retry cap / external blocker | escalate with head, failed check URLs/logs and attempts; never claim green |
+| Local proof/test red | return to patch or ci_fix per fix_source; never `--no-verify` |
 | Unclear product / security | ASK last resort or escalate |
 | Unrelated bug | note; do not pad this PR |
 | Comment with no 👍 or no reply | reply is not done; go back |

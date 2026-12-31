@@ -13,6 +13,10 @@ Browser work belongs to [agent-browser](https://agent-browser.dev/) and its
 bundled Chrome for Testing. Uploads belong to `gh --attach`. This graph owns
 the plan, the walk, the verdict, and the comment between them.
 
+Before claiming the slot, `admit` resolves `qa_provider` from project/home
+memory. `external` stops without STATE or queue mutation; that repo's QA runs
+outside Bulma.
+
 ## Requires
 
 - `agent-browser`, with its Chrome for Testing downloaded. `bulma setup`
@@ -48,7 +52,7 @@ a running Chrome during QA.
 
 ```
 PR from args or QA_REQUEST
-  → admit          one slot; else enqueue
+  → admit          external provider: stop; else one slot/enqueue
   → plan           blast radius + happy + user-break, before any click
   → execute        agent-browser clips or HTTP; then exploratory
   → triage?        product suspicion → bus → /bulma-triage

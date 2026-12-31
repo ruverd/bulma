@@ -37,10 +37,12 @@ step  (exactly one, from the table below)
 | inspect | CI pending or in progress | **stop** (wait for the next fire) |
 | inspect | CI red | **step** → developer `fix` / fd ci loop |
 | inspect | green, not MERGEABLE | **step** → developer `mergeable` |
-| inspect | green + MERGEABLE, no QA comment on **this** SHA | **step** → enqueue-or-start QA ([JOBS.md](../bulma-bus/JOBS.md)) |
+| inspect | green + MERGEABLE, `qa_provider=external` | **step** → external handoff; cancel wake; stop |
+| inspect | green + MERGEABLE, `qa_provider=bulma`, no QA comment on **this** SHA | **step** → enqueue-or-start QA ([JOBS.md](../bulma-bus/JOBS.md)) |
 | inspect | QA comment on this SHA, `FAIL` + `PR_BUG` | **step** → developer `fix` |
 | inspect | QA comment on this SHA, `PASS` / `FAIL`-unrelated / `BLOCKED` documented | **complete** |
 | step | action dispatched, work still open | **schedule_wake**, stop |
+| step | external handoff | set `handed_off`, `cancel_wake`, stop |
 | complete | [COMPLETE.md](references/COMPLETE.md) all true | `cancel_wake`, **done** |
 | any | `cancel_wake` fails | report the `loop_id`, never leave a silent loop |
 

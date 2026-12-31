@@ -6,6 +6,13 @@ repo: ""
 branch: ""
 sha: ""
 ci: ""
+ci_sha: ""
+ci_checks: ""
+ci_failure_path: ""
+ci_fix_loops: 5
+ci_fix_loops_used: 0
+loop_id: ""
+fix_source: review
 mergeable: ""
 review_ids: ""
 pre_patch_tree: ""

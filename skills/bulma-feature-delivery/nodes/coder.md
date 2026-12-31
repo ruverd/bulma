@@ -25,8 +25,8 @@ See [IMPLEMENTATION.md](../IMPLEMENTATION.md).
 ## Input (only what the parent injects)
 
 Parent prompt = [bulma-host](../../bulma-host/SKILL.md) `spawn_worker`.
-That is the whole prompt. Discovery: host `code_graph_explore` when
-the repo has an index.
+That is the whole prompt. Discovery: request host `code_context`;
+[bulma-host](../../bulma-host/SKILL.md) selects the provider and fallback.
 
 - goal
 - design + relevant decisions

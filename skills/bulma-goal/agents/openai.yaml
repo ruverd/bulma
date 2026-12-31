@@ -1,4 +1,4 @@
 interface:
   display_name: "Bulma Goal"
-  short_description: "Drive delivery until QA evidence lands"
-  default_prompt: "Use $bulma-goal to drive this delivery through final QA evidence."
+  short_description: "Drive delivery through QA or external handoff"
+  default_prompt: "Use $bulma-goal to drive this delivery through QA evidence or its configured external-QA handoff."

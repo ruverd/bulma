@@ -21,6 +21,7 @@ init | delivering | stacking | fixing | mergeable | qa_requested | applying_qa |
 | `ci` | pending \| green \| out_of_scope \| red |
 | `mergeable` | MERGEABLE \| … |
 | `review_bot` | PRODUCT.md §9 login(s), empty means skip |
+| `qa_provider` | `bulma` \| `external`, from PRODUCT.md §5. Missing re-resolves memory; invalid defaults to `bulma` |
 | `review_bot_loops` / `review_bot_loops_used` | remaining + used on bot threads. Default 3 |
 | `loop_id` | host `schedule_wake` id while waiting for a bot review on head SHA |
 | `qa_verdict` | after QA_RESULT (`PASS`/`FAIL`/`BLOCKED`) |
@@ -42,6 +43,9 @@ Orchestrator writes `status`. Nodes write their section only.
 this one: mode `fix` patches the existing branch and never re-enters the fd
 graph. So the cheapest rings in the system are capped and the most expensive
 one — a full QA run plus a triage plus a fix — was not.
+
+This lap exists only for `qa_provider=bulma`. External providers own their
+result and readiness after developer status becomes `handed_off`.
 
 Two things make it fail to converge on its own. `qa.plan` replans from the
 diff, and the diff changed, so each lap can surface a *different* finding and

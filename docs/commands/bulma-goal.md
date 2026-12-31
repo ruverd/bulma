@@ -1,8 +1,8 @@
 # `/bulma-goal`
 
 Keeps delivery alive **across turns**. CI is often longer than a tool
-timeout. This graph `schedule_wake`s until QA has commented **with
-evidence** on the head SHA.
+timeout. This graph `schedule_wake`s until Bulma QA has commented **with
+evidence** on the head SHA, or until an external-QA repo reaches handoff.
 
 Skill: [`../../skills/bulma-goal`](../../skills/bulma-goal).
 
@@ -16,7 +16,7 @@ Skill: [`../../skills/bulma-goal`](../../skills/bulma-goal).
 
 ## Completion bar
 
-All must hold on the **current** head SHA:
+For `qa_provider=bulma`, all must hold on the **current** head SHA:
 
 1. PR exists
 2. Required CI green
@@ -26,6 +26,8 @@ All must hold on the **current** head SHA:
    or FE screens of callers on API-only)
 
 See [COMPLETE.md](../../skills/bulma-goal/references/COMPLETE.md).
+For `qa_provider=external`, green CI + MERGEABLE ends the loop as
+`handed_off`; Bulma does not wait for or interpret external QA.
 
 ## Each wake
 
@@ -37,7 +39,8 @@ One step, then stop:
 | CI pending | wait |
 | CI red | developer `fix` |
 | Green, not MERGEABLE | developer `mergeable` |
-| Green + MERGEABLE, no QA on this SHA | enqueue-or-start [QA](bulma-qa.md) |
+| Green + MERGEABLE, external provider | handoff, `cancel_wake` |
+| Green + MERGEABLE, Bulma provider, no QA on this SHA | enqueue-or-start [QA](bulma-qa.md) |
 | QA FAIL + PR_BUG | developer `fix` |
 | QA comment on this SHA (PASS / other) | **complete**, `cancel_wake` |
 
@@ -46,7 +49,7 @@ Wake primitive: [bulma-host](../../skills/bulma-host/SKILL.md) `schedule_wake`
 
 ## Never
 
-- Claim done without the QA comment + evidence on **head** SHA
+- Claim an internal-QA goal done without QA comment + evidence on **head** SHA
 - `gh pr checks --watch`
 - Spawn graph agents as children
 - A second QA while `qa_active` is another PR
