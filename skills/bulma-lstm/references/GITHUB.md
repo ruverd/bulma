@@ -133,24 +133,88 @@ absolute script path. Set `ACTION_STATE` to the path of `review-actions.json`.
 python3 scripts/review-actions.py "$ACTION_STATE"
 ```
 
-## Dismiss a fully addressed change request
+## Complete proved review actions
 
-After replies, summary and resolved fixed conversations, execute each ID
-from the plan's `dismiss` list. Set `DISMISS_REASON` to a message citing the
-fix SHA, proof and summary URL.
+After confirming replies, the summary and resolutions of fixed conversations,
+capture a whole-PR snapshot. Use it even for a run triggered by one review.
+Set `FEEDBACK_SNAPSHOT` to a file under the LSTM state directory.
 
 ```bash
-python3 scripts/review-actions.py "$ACTION_STATE" --dismiss "$REVIEW_ID" \
+python3 scripts/review-actions.py --snapshot --repo "$REPO" --pr "$PR" > "$FEEDBACK_SNAPSHOT"
+```
+
+Audit the snapshot's PR description, review bodies, inline threads and PR issue comments for
+remaining actionable feedback, explicit holds and sign-offs. Reconcile the
+recorded per-review proof with the actual review text and inline feedback.
+Set `addressed_review_ids` only for reviews whose entire feedback is proved
+fixed at `proof_sha`. A skipped, disputed or unresolved finding does not
+qualify. List reviews with pending human approval in `protected_review_ids`.
+The same pending approval also holds readiness when requested outside a review.
+
+Add these fields to the action state. Copy `feedback_digest` from the audited
+snapshot. Complete the readiness fields only with current evidence. An omitted
+readiness field holds readiness and label cleanup, while proved reviews remain
+eligible for dismissal.
+
+```json
+{
+  "feedback_digest": "digest from the audited snapshot",
+  "protected_review_ids": [],
+  "readiness": {
+    "remaining_feedback": [],
+    "signoff_pending": false,
+    "release_blockers": [],
+    "gates_pass": true,
+    "release_label_actor": null,
+    "release_label_event_id": null
+  }
+}
+```
+
+- List actionable body, inline and top-level feedback that still needs work
+  in `remaining_feedback`. Include pending feedback actions such as an
+  unconfirmed summary or resolution. Set `signoff_pending` to false only
+  when no explicit human sign-off is outstanding. A routine re-review request
+  or GitHub's `REVIEW_REQUIRED` can coexist with ready for review.
+- List open or unverified release blockers in `release_blockers`, including
+  explicit draft holds. For Charlie's `release-blocker`, verify the expected
+  release review bot from the repository's policy or GitHub metadata. Compare
+  that login to the actor of the current label application. Map its High/Critical
+  findings to fixes proved on `proof_sha`. Record the evidence, expected bot
+  login and integer `release_label_event.id` only when every represented
+  finding is fixed. Leave both label fields null when the label is absent.
+- Set `gates_pass` only after verifying applicable repository CI, QA and
+  release policies for the tested head. Record links and any verified
+  out-of-scope checks beside the state. An empty hosted rollup does not prove
+  that checks expected by repository policy ran.
+
+Set `DISMISS_REASON` to an English message citing the fix SHA, proof and
+summary URL. Run completion before refreshing reviewer requests.
+
+```bash
+python3 scripts/review-actions.py "$ACTION_STATE" --complete \
   --repo "$REPO" --pr "$PR" --message "$DISMISS_REASON"
 ```
 
-The command refreshes the paginated reviews and live head before any PUT to
-`/dismissals`. It checks the exact ID and `DISMISSED` state in the response and
-reads the same review back. Store only confirmed IDs. On resume or ambiguous
-failure, read back the exact ID before retrying. Record nonzero exit status
-and stderr in pending actions. Return to verify/prove on head drift. Leave
-permission denials pending and report them without changing branch protection.
-Other reviewers can still keep the PR in `CHANGES_REQUESTED`.
+The command refreshes fully paginated feedback and the open PR head before
+mutations. It PUTs only eligible review IDs to `/dismissals` and confirms each
+by exact-ID readback. An unrelated active change request never holds a proved
+dismissal. It does hold readiness, along with unresolved threads, unverified
+gates and other recorded holds. Check the returned active review IDs against
+per-review coverage and report why each remains.
+
+With no holds, the command checks live required CI and marks an open draft
+ready. It reads back readiness before removing a verified Charlie label and
+reads back label absence. The writes are separate GitHub operations. If the
+label write fails, report the confirmed ready state and pending label removal.
+If either step was already applied, retry reconciles live state without
+repeating it. A failed dismissal is pending and does not stop unrelated
+eligible dismissals. Report the JSON `holds` and `pending` fields even on
+exit 2. Keep proof for retry on the same head. If head or feedback changed,
+return to verify and reassess coverage before writing again.
+
+The existing single-review `--dismiss REVIEW_ID` command is available for
+explicit recovery of a proved review. Normal reply uses `--complete`.
 
 ## Re-request after changes, unless approved
 

@@ -13,7 +13,8 @@ argument-hint: "<PR | review | comment URL> [--force]"
 
 Looks shit to me. Orchestrator for **incoming** review, not `/bulma-reviewer`.
 
-Never merge. Same PR. Same branch. Draft stays draft. No new PR.
+Never merge. Same PR. Same branch. No new PR. Only the proved review
+completion in [reply.md](nodes/reply.md) can mark a draft ready.
 
 **REQUIRED:** [GRAPH.md](GRAPH.md) · [ARGS.md](ARGS.md) ·
 [STATE.schema.md](STATE.schema.md) ·
@@ -45,7 +46,9 @@ Reply is not optional. Every analyzed comment gets 👍 and a thread
 reply. After proven code changes, post a summary, resolve fixed conversations,
 dismiss fully addressed CHANGES_REQUESTED reviews with evidence, and re-request
 original reviewers unless their latest decisive status or the PR is APPROVED.
-Skip-only runs reply and summarize without dismissing or re-requesting.
+Mark an open draft ready and clear a verified Charlie release blocker only
+after all review feedback, sign-offs, release blockers and applicable gates
+are cleared at the proved head. Skip-only runs reply and summarize.
 See [reply.md](nodes/reply.md). Then [learn.md](nodes/learn.md) records verified
 causes, scoped prevention for coder/reviewer/QA and eligible improvement task
 drafts. LSTM invocation alone does not prove a miss. Issue publication follows

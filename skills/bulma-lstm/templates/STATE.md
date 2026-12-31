@@ -14,6 +14,7 @@ code_changed: false
 addressed_review_ids: ""
 review_coverage: ""
 dismissed_review_ids: ""
+review_completion: ""
 summary_url: ""
 re_requested: ""
 pending_actions: ""

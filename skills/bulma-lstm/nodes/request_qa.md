@@ -50,4 +50,6 @@ QA-driven fixes too; exhaustion escalates. Other bug classes follow QA's
 triage mapping, but any unmet requested criterion keeps sign-off pending.
 BLOCKED or PENDING_TRIAGE preserves evidence and the exact blocker; no success
 reply or dismissal of the sign-off concern. Independent comments may still
-receive truthful dispositions. Report pending work and resume when unblocked.
+receive truthful dispositions in **reply**, including dismissals for other
+reviews whose entire feedback is proved fixed. Keep readiness blocked while
+the sign-off is pending. Report pending work and resume when unblocked.

@@ -24,6 +24,7 @@ init | resolving | rebasing | verifying | grilling | patching | proving | qa_req
 | `addressed_review_ids` | REST IDs with complete final proof of body and inline findings |
 | `review_coverage` | per-review evidence and any remaining concerns, inline or in a file beside STATE |
 | `dismissed_review_ids` | confirmed dismissals of fully proved change requests |
+| `review_completion` | path to the whole-PR coverage input and confirmed readiness, label and pending-action results |
 | `summary_url` | idempotent COMMENT summary for final SHA and analyzed IDs |
 | `re_requested` | confirmed reviewer + fix SHA pairs |
 | `pending_actions` | unconfirmed API operations, with errors |

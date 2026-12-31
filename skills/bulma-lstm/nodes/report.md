@@ -20,6 +20,8 @@ Do not paste GitHub reply bodies.
 | Ack | 👍 + reply on comment ids … (none missing) |
 | Dismissed | confirmed review ids … \| none |
 | Changes requested | current PR reviewDecision; still-active review ids in scope and why |
+| Ready for review | confirmed / already ready / held with reason / unconfirmed |
+| Charlie release blocker | removed / absent / held with reason / unconfirmed |
 | Summary | COMMENT URL |
 | Pending actions | reviewer requests / API failures … \| none |
 | Resolved | N threads |
@@ -28,7 +30,7 @@ Do not paste GitHub reply bodies.
 
 Stacked (`LSTM_REQUEST` inbound): write `LSTM_RESULT` envelope and pop.
 
-Invoked alone: chat only. Never merge. Never `gh pr ready`.
+Invoked alone: chat report only. All readiness mutations belong in **reply**. Never merge.
 
 Before closing, run [learn.md](learn.md) if feedback is still unassessed,
 including on escalation. Do not repeat an attempted write that remains pending
